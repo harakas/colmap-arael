@@ -139,6 +139,9 @@ IncrementalMapper::Options IncrementalPipelineOptions::Mapper() const {
   options.constant_rigs = constant_rigs;
   options.constant_cameras = constant_cameras;
   options.random_seed = random_seed;
+  // The structure-less registration's pose refinement is a bundle
+  // adjustment: it joins the record.
+  options.ba_report_path = ba_report_path;
   return options;
 }
 
@@ -201,6 +204,8 @@ BundleAdjustmentOptions IncrementalPipelineOptions::LocalBundleAdjustment()
     }
     options.caspar->gpu_index = ba_gpu_index;
   }
+  options.report_path = ba_report_path;
+  options.report_site = "local";
   return options;
 }
 
@@ -266,6 +271,8 @@ BundleAdjustmentOptions IncrementalPipelineOptions::GlobalBundleAdjustment()
     }
     options.caspar->gpu_index = ba_gpu_index;
   }
+  options.report_path = ba_report_path;
+  options.report_site = "global";
   return options;
 }
 
