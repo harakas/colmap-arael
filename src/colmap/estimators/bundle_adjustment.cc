@@ -13,6 +13,14 @@
 
 namespace colmap {
 
+BundleAdjustmentBackend DefaultBundleAdjustmentBackend() {
+#ifdef ARAEL_ENABLED
+  return BundleAdjustmentBackend::ARAEL;
+#else
+  return BundleAdjustmentBackend::CERES;
+#endif
+}
+
 bool BundleAdjustmentSummary::IsSolutionUsable() const {
   return termination_type == BundleAdjustmentTerminationType::CONVERGENCE ||
          termination_type == BundleAdjustmentTerminationType::NO_CONVERGENCE ||
