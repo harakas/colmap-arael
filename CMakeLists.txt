@@ -52,6 +52,11 @@ option(ALL_SOURCE_TARGET "Whether to create a target for all source files (for V
 option(CASPAR_ENABLED "Whether to enable CASPAR-accelerated bundle adjustment" OFF)
 option(CASPAR_USE_DOUBLE "Use double precision in Caspar solver" OFF)
 
+option(ARAEL_ENABLED "Whether to enable the arael bundle adjustment backend" OFF)
+if(ARAEL_ENABLED)
+    add_compile_definitions(ARAEL_ENABLED)
+endif()
+
 # Disables default features, as we specify each required feature manually below.
 list(APPEND VCPKG_MANIFEST_FEATURES "core")
 
@@ -483,6 +488,9 @@ if(FETCH_FAISS)
 endif()
 if(CASPAR_ENABLED AND CUDA_ENABLED)
     list(APPEND COLMAP_EXPORT_LIBS caspar_lib_core)
+endif()
+if(ARAEL_ENABLED)
+    list(APPEND COLMAP_EXPORT_LIBS colmap_arael)
 endif()
 
 # Add unified interface library target to export.
