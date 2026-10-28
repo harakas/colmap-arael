@@ -943,7 +943,7 @@ TEST(DefaultBundleAdjuster, PosePriorAlignmentRobustToOutliers) {
   ba_options.pose_prior.position_alignment_ransac.random_seed = 0;
   ba_options.pose_prior.position_alignment_ransac.max_error = 0.0;
 
-  auto adjuster = CreateDefaultBundleAdjuster(
+  auto adjuster = CreateDefaultCeresBundleAdjuster(
       ba_options, scene.config, reconstruction, scene.priors);
   auto summary = adjuster->Solve();
   ASSERT_TRUE(summary->IsSolutionUsable());
@@ -1035,7 +1035,7 @@ TEST(DefaultBundleAdjuster, PosePriorMissingPositionCov) {
   ba_options.ceres->prior_position_loss_function_type =
       CeresLossFunctionType::CAUCHY;
 
-  auto adjuster = CreateDefaultBundleAdjuster(
+  auto adjuster = CreateDefaultCeresBundleAdjuster(
       ba_options, scene.config, reconstruction, scene.priors);
   auto summary = adjuster->Solve();
   ASSERT_TRUE(summary->IsSolutionUsable());
@@ -1062,7 +1062,7 @@ TEST(DefaultBundleAdjuster,
   BundleAdjustmentOptions ba_options;
   ba_options.pose_prior.use_position = true;
   ba_options.refine_sensor_from_rig = false;
-  auto adjuster = CreateDefaultBundleAdjuster(
+  auto adjuster = CreateDefaultCeresBundleAdjuster(
       ba_options, scene.config, reconstruction, scene.priors);
   ceres::Problem& problem = GetCeresProblem(*adjuster);
 
@@ -1103,7 +1103,7 @@ TEST(DefaultBundleAdjuster, PosePriorOptimizationRobustToOutliers) {
   ba_options.ceres->prior_position_loss_function_type =
       CeresLossFunctionType::CAUCHY;
 
-  auto adjuster = CreateDefaultBundleAdjuster(
+  auto adjuster = CreateDefaultCeresBundleAdjuster(
       ba_options, scene.config, reconstruction, scene.priors);
   auto summary = adjuster->Solve();
   ASSERT_TRUE(summary->IsSolutionUsable());
@@ -1173,7 +1173,7 @@ TEST(DefaultBundleAdjuster, PosePriorConstantPosesSkipAlignment) {
       }
     }
 
-    auto adjuster = CreateDefaultBundleAdjuster(
+    auto adjuster = CreateDefaultCeresBundleAdjuster(
         ba_options, ba_config, reconstruction, scene.priors);
     ASSERT_TRUE(adjuster->Solve()->IsSolutionUsable());
 
@@ -1364,7 +1364,7 @@ TEST(DefaultBundleAdjuster, PosePriorDuplicatePriorsThrow) {
   ba_options.pose_prior.use_position = true;
   EXPECT_THAT(
       [&]() {
-        CreateDefaultBundleAdjuster(
+        CreateDefaultCeresBundleAdjuster(
             ba_options, scene.config, scene.gt_reconstruction, scene.priors);
       },
       testing::ThrowsMessage<std::invalid_argument>(
@@ -1411,7 +1411,7 @@ TEST(DefaultBundleAdjuster, PosePriorWGS84ConvertedToENU) {
   BundleAdjustmentOptions ba_options;
   ba_options.pose_prior.use_position = true;
   ba_options.pose_prior.position_alignment_ransac.random_seed = 0;
-  auto adjuster = CreateDefaultBundleAdjuster(
+  auto adjuster = CreateDefaultCeresBundleAdjuster(
       ba_options, scene.config, reconstruction, scene.priors);
   ASSERT_TRUE(adjuster->Solve()->IsSolutionUsable());
   EXPECT_THAT(scene.gt_reconstruction,
@@ -1427,7 +1427,7 @@ TEST(DefaultBundleAdjuster, PosePriorWGS84ConvertedToENU) {
   pose_priors[0].coordinate_system = PosePrior::CoordinateSystem::CARTESIAN;
   EXPECT_THAT(
       [&]() {
-        CreateDefaultBundleAdjuster(
+        CreateDefaultCeresBundleAdjuster(
             ba_options, scene.config, reconstruction, scene.priors);
       },
       testing::ThrowsMessage<std::invalid_argument>(
@@ -1461,7 +1461,7 @@ TEST(DefaultBundleAdjuster, PosePriorOverwriteCovarianceAndAnisotropicStddev) {
   ba_options.pose_prior.position_stddev = Eigen::Vector3d(0.02, 0.02, 100.0);
   ba_options.pose_prior.position_alignment_ransac.random_seed = 0;
 
-  auto adjuster = CreateDefaultBundleAdjuster(
+  auto adjuster = CreateDefaultCeresBundleAdjuster(
       ba_options, scene.config, reconstruction, scene.priors);
   ASSERT_TRUE(adjuster->Solve()->IsSolutionUsable());
 
@@ -1486,7 +1486,7 @@ TEST(DefaultBundleAdjuster, DeprecatedPosePriorBundleAdjusterShim) {
       CeresLossFunctionType::CAUCHY;
   prior_options.ceres->prior_position_loss_scale = 1.5;
 
-  auto adjuster = CreatePosePriorBundleAdjuster(BundleAdjustmentOptions(),
+  auto adjuster = CreatePosePriorCeresBundleAdjuster(BundleAdjustmentOptions(),
                                                 prior_options,
                                                 scene.config,
                                                 scene.priors.pose_priors,
@@ -1595,7 +1595,7 @@ TEST(DefaultBundleAdjuster,
   bad_priors.pose_priors.front().position_covariance = Eigen::Matrix3d::Zero();
   EXPECT_THAT(
       [&]() {
-        CreateDefaultBundleAdjuster(
+        CreateDefaultCeresBundleAdjuster(
             ba_options, scene.config, reconstruction, bad_priors);
       },
       testing::ThrowsMessage<std::invalid_argument>(testing::HasSubstr(
