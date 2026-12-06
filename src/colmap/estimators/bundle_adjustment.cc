@@ -7,6 +7,7 @@
 #include "colmap/estimators/bundle_adjustment_ceres.h"
 
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -37,10 +38,34 @@ std::string BundleAdjustmentSummary::BriefReport() const {
 std::string JsonQuoted(const std::string& text) {
   std::string quoted = "\"";
   for (const char c : text) {
-    if (c == '"' || c == '\\') {
-      quoted += '\\';
+    switch (c) {
+      case '"':
+        quoted += "\\\"";
+        break;
+      case '\\':
+        quoted += "\\\\";
+        break;
+      case '\n':
+        quoted += "\\n";
+        break;
+      case '\r':
+        quoted += "\\r";
+        break;
+      case '\t':
+        quoted += "\\t";
+        break;
+      default:
+        if (static_cast<unsigned char>(c) < 0x20) {
+          // the other control characters, which a JSON string may not
+          // hold as they are
+          char escaped[7];
+          std::snprintf(escaped, sizeof(escaped), "\\u%04x",
+                        static_cast<unsigned>(static_cast<unsigned char>(c)));
+          quoted += escaped;
+        } else {
+          quoted += c;
+        }
     }
-    quoted += c;
   }
   quoted += '"';
   return quoted;
