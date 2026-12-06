@@ -5,6 +5,7 @@
 #include "colmap/controllers/global_pipeline.h"
 #include "colmap/controllers/hierarchical_pipeline.h"
 #include "colmap/controllers/incremental_pipeline.h"
+#include "colmap/estimators/bundle_adjustment_arael.h"
 
 namespace colmap {
 namespace {
@@ -145,6 +146,18 @@ class IncrementalMapperBundleAdjustmentOptionsWidget : public OptionsWidget {
     AddSection("Global Bundle Adjustment Backend");
     AddOptionBundleAdjustmentBackend(&options->mapper->ba_global_backend,
                                      "global_backend");
+#endif
+
+#ifdef ARAEL_ENABLED
+    AddSpacer();
+
+    // The GPU of the arael backend's global bundle adjustment, and whether
+    // its local bundle adjustment runs there too.
+    AddSection("arael");
+    AddOptionAraelGpu(&options->bundle_adjustment->arael->gpu,
+                      &options->bundle_adjustment->arael->gpu_index,
+                      "gpu");
+    AddOptionBool(&options->mapper->ba_local_gpu, "local_gpu");
 #endif
 
     AddSpacer();

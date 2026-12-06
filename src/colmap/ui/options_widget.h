@@ -11,6 +11,7 @@
 namespace colmap {
 
 enum class BundleAdjustmentBackend;
+enum class AraelGpu;
 
 class OptionsWidget : public QWidget {
  public:
@@ -54,6 +55,14 @@ class OptionsWidget : public QWidget {
   // A combo box of the bundle adjustment backends built into this binary.
   QComboBox* AddOptionBundleAdjustmentBackend(BundleAdjustmentBackend* option,
                                               const std::string& label_text);
+#ifdef ARAEL_ENABLED
+  // A combo box of the GPUs the arael backend can solve on: none (the
+  // host), the machine's preferred one (AUTO) and each GPU of the machine by
+  // name. A choice sets the runtime and, for a GPU by name, its index.
+  QComboBox* AddOptionAraelGpu(AraelGpu* gpu,
+                               int* gpu_index,
+                               const std::string& label_text);
+#endif
 
   void AddSpacer();
   void AddSection(const std::string& title);
@@ -90,6 +99,12 @@ class OptionsWidget : public QWidget {
   std::vector<std::pair<QLineEdit*, std::filesystem::path*>> options_path_;
   std::vector<std::pair<QComboBox*, BundleAdjustmentBackend*>>
       options_ba_backend_;
+  struct AraelGpuOption {
+    QComboBox* combo_box;
+    AraelGpu* gpu;
+    int* gpu_index;
+  };
+  std::vector<AraelGpuOption> options_arael_gpu_;
 
  private:
   QLabel* CreateRowLabel(const std::string& label_text);
