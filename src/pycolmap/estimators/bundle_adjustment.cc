@@ -119,6 +119,12 @@ void BindBundleAdjuster(py::module& m) {
           .def_readwrite("num_iterations", &AraelBASummary::num_iterations)
           .def_readwrite("num_accepted_iterations",
                          &AraelBASummary::num_accepted_iterations)
+          .def_readwrite("num_factorization_failures",
+                         &AraelBASummary::num_factorization_failures,
+                         "Attempts whose damped system did not factorize.")
+          .def_readwrite("num_rejected_steps",
+                         &AraelBASummary::num_rejected_steps,
+                         "Attempts whose step raised the cost.")
           .def_readwrite("initial_cost", &AraelBASummary::initial_cost)
           .def_readwrite("final_cost", &AraelBASummary::final_cost)
           .def_readwrite("termination_reason",
@@ -126,6 +132,16 @@ void BindBundleAdjuster(py::module& m) {
           .def_readwrite("linear_solver", &AraelBASummary::linear_solver)
           .def_readwrite("loss", &AraelBASummary::loss)
           .def_readwrite("num_threads", &AraelBASummary::num_threads)
+          .def_readwrite("gpu",
+                         &AraelBASummary::gpu,
+                         "What ran on the GPU, one line; empty without one.")
+          .def_readwrite("time_gpu_assembly",
+                         &AraelBASummary::time_gpu_assembly,
+                         "The GPU's own assembly time, in seconds.")
+          .def_readwrite("time_gpu_attempts",
+                         &AraelBASummary::time_gpu_attempts,
+                         "The GPU's own time in the damped attempts, in "
+                         "seconds.")
           .def_readwrite("wall_time",
                          &AraelBASummary::wall_time,
                          "Wall time of the solve, in seconds.")
@@ -136,6 +152,10 @@ void BindBundleAdjuster(py::module& m) {
           .def_readwrite("time_total", &AraelBASummary::time_total)
           .def_readwrite("time_assembly", &AraelBASummary::time_assembly)
           .def_readwrite("time_analysis", &AraelBASummary::time_analysis)
+          .def_readwrite("time_setup",
+                         &AraelBASummary::time_setup,
+                         "Where time_analysis went: (part, seconds) in the "
+                         "order the parts run.")
           .def_readwrite("time_linear_solve",
                          &AraelBASummary::time_linear_solve)
           .def_readwrite("time_cost", &AraelBASummary::time_cost)
@@ -423,6 +443,21 @@ void BindBundleAdjuster(py::module& m) {
                               .value("NEVER", AraelRouteMode::NEVER);
   AddStringToEnumConstructor(PyAraelRouteMode);
 
+  auto PyAraelGpu = py::enum_<AraelGpu>(m, "AraelGpu")
+                        .value("NONE", AraelGpu::NONE)
+                        .value("AUTO", AraelGpu::AUTO)
+                        .value("CUDA", AraelGpu::CUDA)
+                        .value("HIP", AraelGpu::HIP)
+                        .value("METAL", AraelGpu::METAL)
+                        .value("CPU", AraelGpu::CPU);
+  AddStringToEnumConstructor(PyAraelGpu);
+
+  auto PyAraelGpuWide = py::enum_<AraelGpuWide>(m, "AraelGpuWide")
+                            .value("DEFAULT", AraelGpuWide::DEFAULT)
+                            .value("F64", AraelGpuWide::F64)
+                            .value("DF32", AraelGpuWide::DF32);
+  AddStringToEnumConstructor(PyAraelGpuWide);
+
   auto PyAraelDriver = py::enum_<AraelDriver>(m, "AraelDriver")
                            .value("PRESET", AraelDriver::PRESET)
                            .value("NIELSEN", AraelDriver::NIELSEN);
@@ -484,8 +519,75 @@ void BindBundleAdjuster(py::module& m) {
                          &AraelBAOpts::envelope,
                          "The envelope (banded) factorization of the reduced "
                          "system: by analysis, always, never.")
+          .def_readwrite("mixed_precision",
+                         &AraelBAOpts::mixed_precision,
+                         "Factor the reduced system in single precision and "
+                         "refine each damped solve; on a GPU it also sets "
+                         "the precision of the system the GPU solves.")
+          .def_readwrite("max_refinements",
+                         &AraelBAOpts::max_refinements,
+                         "Refinement steps at most per damped solve, under "
+                         "mixed_precision.")
+          .def_readwrite("refine_tol",
+                         &AraelBAOpts::refine_tol,
+                         "Relative residual the refinement stops at, under "
+                         "mixed_precision.")
+          .def_readwrite("gpu",
+                         &AraelBAOpts::gpu,
+                         "The GPU to solve on: NONE (the host), AUTO (the "
+                         "machine's preferred one), or a runtime by name.")
+          .def_readwrite("gpu_index",
+                         &AraelBAOpts::gpu_index,
+                         "The GPU of that runtime; unused by AUTO.")
+          .def_readwrite("gpu_assembly",
+                         &AraelBAOpts::gpu_assembly,
+                         "Whether the GPU also assembles and runs the LM "
+                         "loop; off, the host assembles.")
+          .def_readwrite("gpu_wide",
+                         &AraelBAOpts::gpu_wide,
+                         "The GPU's wide scalar: DEFAULT, F64 or DF32.")
+          .def_readwrite("save_dir",
+                         &AraelBAOpts::save_dir,
+                         "Directory the solves save their cases to (the "
+                         "model before the solve as JSON, and its settings "
+                         "and record); empty for none.")
+          .def_readwrite("save_min_failures",
+                         &AraelBAOpts::save_min_failures,
+                         "Failed factorizations a solve needs for its case "
+                         "to be kept; 0 keeps every solve.")
+          .def_readwrite("save_max_cases",
+                         &AraelBAOpts::save_max_cases,
+                         "Cases a process keeps at most; 0 for no limit.")
           .def("check", &AraelBAOpts::Check);
   MakeDataclass(PyAraelBundleAdjustmentOptions);
+
+#ifdef ARAEL_ENABLED
+  auto PyAraelGpuDevice =
+      py::classh<AraelGpuDevice>(m, "AraelGpuDevice")
+          .def(py::init<>())
+          .def_readwrite("gpu",
+                         &AraelGpuDevice::gpu,
+                         "The GPU's runtime, as "
+                         "AraelBundleAdjustmentOptions.gpu names it.")
+          .def_readwrite("index",
+                         &AraelGpuDevice::index,
+                         "The GPU within its runtime, as "
+                         "AraelBundleAdjustmentOptions.gpu_index names it.")
+          .def_readwrite("integrated",
+                         &AraelGpuDevice::integrated,
+                         "Whether it shares the host's memory: an integrated "
+                         "GPU.")
+          .def_readwrite("name",
+                         &AraelGpuDevice::name,
+                         "The device's name, as its driver reports it.");
+  MakeDataclass(PyAraelGpuDevice);
+
+  m.def(
+      "arael_available_gpus",
+      []() { return AraelAvailableGpus(); },
+      "The machine's GPUs among the runtimes arael was built with, the one "
+      "AraelGpu.AUTO solves on first; empty without one.");
+#endif
 
   // Solver-agnostic bundle adjustment options
   using BAOpts = BundleAdjustmentOptions;

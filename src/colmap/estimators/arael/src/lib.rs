@@ -353,7 +353,7 @@ fn project(p: vect3sym, model: E, check: E, fx: E, fy: E, pp: vect2sym,
 /// the images taken at it, one per camera. Freeze one translation
 /// axis by clearing that axis' `Param`.
 #[arael::model]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Pose<T: Float> {
     pub rot: QuaternionParam<T>,
     pub tx: Param<T>,
@@ -363,14 +363,16 @@ pub struct Pose<T: Float> {
     pub rig_images: std::vec::Vec<RigImage<T>>,
     /// The position prior of the frame's reference camera, if any.
     pub prior: Option<PositionPrior<T>>,
+    #[serde(skip)]
     pub hb: SelfBlock<Pose<T>, T>,
 }
 
 /// A 3D point in world coordinates.
 #[arael::model]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Point<T: Float> {
     pub pos: Param<vect3<T>>,
+    #[serde(skip)]
     pub hb: SelfBlock<Point<T>, T>,
 }
 
@@ -381,7 +383,7 @@ pub struct Point<T: Float> {
 /// default); a model's unused extra parameters sit past the ones it
 /// has.
 #[arael::model]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Cam<T: Float> {
     /// The camera model: 0 PINHOLE, 1 SIMPLE_PINHOLE, 2 SIMPLE_RADIAL,
     /// 3 RADIAL, 4 OPENCV, 5 FULL_OPENCV, 6 OPENCV_FISHEYE,
@@ -414,13 +416,14 @@ pub struct Cam<T: Float> {
     pub e11: Param<T>,
     /// (cx, cy)
     pub pp: Param<vect2<T>>,
+    #[serde(skip)]
     pub hb: VarSelfBlock<Cam<T>, T>,
 }
 
 /// A camera with a pose within its rig (rig-to-camera): the fields of
 /// [`Cam`], then the pose.
 #[arael::model]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct RigCam<T: Float> {
     pub model: u32,
     pub check: u32,
@@ -441,6 +444,7 @@ pub struct RigCam<T: Float> {
     pub pp: Param<vect2<T>>,
     pub rot: QuaternionParam<T>,
     pub t: Param<vect3<T>>,
+    #[serde(skip)]
     pub hb: VarSelfBlock<RigCam<T>, T>,
 }
 
@@ -461,11 +465,12 @@ pub struct RigCam<T: Float> {
 
 /// One frame's observations through a reference camera.
 #[arael::model]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Image<T: Float> {
     #[arael(ref = root.cams)]
     pub cam: Ref<Cam<T>>,
     pub obs: std::vec::Vec<Observation<T>>,
+    #[serde(skip)]
     pub hb_pose_cam: VarCrossBlock<Pose<T>, Cam<T>, T>,
 }
 
@@ -480,22 +485,25 @@ pub struct Image<T: Float> {
         image.cam.e6, image.cam.e7, image.cam.e8, image.cam.e9, image.cam.e10, image.cam.e11,
         observation.px)
 }))]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Observation<T: Float> {
     #[arael(ref = root.points)]
     pub point: Ref<Point<T>>,
     pub px: vect2<T>,
+    #[serde(skip)]
     pub hb_point_pose: CrossBlock<Point<T>, Pose<T>, T>,
+    #[serde(skip)]
     pub hb_point_cam: VarCrossBlock<Point<T>, Cam<T>, T>,
 }
 
 /// One frame's observations through a rig camera.
 #[arael::model]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct RigImage<T: Float> {
     #[arael(ref = root.rig_cams)]
     pub cam: Ref<RigCam<T>>,
     pub obs: std::vec::Vec<RigObservation<T>>,
+    #[serde(skip)]
     pub hb_pose_cam: VarCrossBlock<Pose<T>, RigCam<T>, T>,
 }
 
@@ -511,19 +519,21 @@ pub struct RigImage<T: Float> {
         image.cam.e6, image.cam.e7, image.cam.e8, image.cam.e9, image.cam.e10, image.cam.e11,
         rigobservation.px)
 }))]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct RigObservation<T: Float> {
     #[arael(ref = root.points)]
     pub point: Ref<Point<T>>,
     pub px: vect2<T>,
+    #[serde(skip)]
     pub hb_point_pose: CrossBlock<Point<T>, Pose<T>, T>,
+    #[serde(skip)]
     pub hb_point_cam: VarCrossBlock<Point<T>, RigCam<T>, T>,
 }
 
 /// The observations of one image with a constant pose, through a
 /// reference camera.
 #[arael::model]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct FixedImage<T: Float> {
     #[arael(ref = root.cams)]
     pub cam: Ref<Cam<T>>,
@@ -544,18 +554,19 @@ pub struct FixedImage<T: Float> {
         image.cam.e6, image.cam.e7, image.cam.e8, image.cam.e9, image.cam.e10, image.cam.e11,
         fixedobservation.px)
 }))]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct FixedObservation<T: Float> {
     #[arael(ref = root.points)]
     pub point: Ref<Point<T>>,
     pub px: vect2<T>,
+    #[serde(skip)]
     pub hb_point_cam: VarCrossBlock<Point<T>, Cam<T>, T>,
 }
 
 /// The observations of one image with a constant pose, through a rig
 /// camera.
 #[arael::model]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct RigFixedImage<T: Float> {
     #[arael(ref = root.rig_cams)]
     pub cam: Ref<RigCam<T>>,
@@ -576,11 +587,12 @@ pub struct RigFixedImage<T: Float> {
         image.cam.e6, image.cam.e7, image.cam.e8, image.cam.e9, image.cam.e10, image.cam.e11,
         rigfixedobservation.px)
 }))]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct RigFixedObservation<T: Float> {
     #[arael(ref = root.points)]
     pub point: Ref<Point<T>>,
     pub px: vect2<T>,
+    #[serde(skip)]
     pub hb_point_cam: VarCrossBlock<Point<T>, RigCam<T>, T>,
 }
 
@@ -601,7 +613,7 @@ pub struct RigFixedObservation<T: Float> {
         * (positionprior.prior + pose.rot.rotation_matrix().transpose() * t);
     [r.x, r.y, r.z]
 }))]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct PositionPrior<T: Float> {
     pub prior: vect3<T>,
     pub sqrt_info: matrix3<T>,
@@ -620,7 +632,7 @@ pub struct PositionPrior<T: Float> {
         * (rigpositionprior.prior + pose.rot.rotation_matrix().transpose() * t_rig);
     [r.x, r.y, r.z]
 }))]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct RigPositionPrior<T: Float> {
     #[arael(ref = root.poses)]
     pub pose: Ref<Pose<T>>,
@@ -628,6 +640,7 @@ pub struct RigPositionPrior<T: Float> {
     pub cam: Ref<RigCam<T>>,
     pub prior: vect3<T>,
     pub sqrt_info: matrix3<T>,
+    #[serde(skip)]
     pub hb: VarCrossBlock<Pose<T>, RigCam<T>, T>,
 }
 
@@ -640,7 +653,7 @@ pub struct RigPositionPrior<T: Float> {
 /// the blocks the Schur complement eliminates.
 #[arael::model]
 #[arael(root, marginalize(points))]
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct BaProblem {
     pub poses: refs::Vec<Pose<f64>>,
     pub points: refs::Vec<Point<f64>>,

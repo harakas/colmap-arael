@@ -806,6 +806,32 @@ void OptionManager::AddBundleAdjustmentOptions() {
                        AraelRouteModeToString,
                        AraelRouteModeFromString,
                        EnumHelpText(AraelRouteModeStrings()));
+  AddDefaultOption("BundleAdjustmentArael.mixed_precision",
+                   &bundle_adjustment->arael->mixed_precision);
+  AddDefaultOption("BundleAdjustmentArael.max_refinements",
+                   &bundle_adjustment->arael->max_refinements);
+  AddDefaultOption("BundleAdjustmentArael.refine_tol",
+                   &bundle_adjustment->arael->refine_tol);
+  AddDefaultEnumOption("BundleAdjustmentArael.gpu",
+                       &bundle_adjustment->arael->gpu,
+                       AraelGpuToString,
+                       AraelGpuFromString,
+                       EnumHelpText(AraelGpuStrings()));
+  AddDefaultOption("BundleAdjustmentArael.gpu_index",
+                   &bundle_adjustment->arael->gpu_index);
+  AddDefaultOption("BundleAdjustmentArael.gpu_assembly",
+                   &bundle_adjustment->arael->gpu_assembly);
+  AddDefaultEnumOption("BundleAdjustmentArael.gpu_wide",
+                       &bundle_adjustment->arael->gpu_wide,
+                       AraelGpuWideToString,
+                       AraelGpuWideFromString,
+                       EnumHelpText(AraelGpuWideStrings()));
+  AddDefaultOption("BundleAdjustmentArael.save_dir",
+                   &bundle_adjustment->arael->save_dir);
+  AddDefaultOption("BundleAdjustmentArael.save_min_failures",
+                   &bundle_adjustment->arael->save_min_failures);
+  AddDefaultOption("BundleAdjustmentArael.save_max_cases",
+                   &bundle_adjustment->arael->save_max_cases);
 #endif  // ARAEL_ENABLED
 }
 
@@ -894,6 +920,7 @@ void OptionManager::AddMapperOptions() {
                        BundleAdjustmentBackendFromString,
                        EnumHelpText(BundleAdjustmentBackendStrings()));
   AddDefaultOption("Mapper.ba_report_path", &mapper->ba_report_path);
+  AddDefaultOption("Mapper.ba_local_gpu", &mapper->ba_local_gpu);
   AddDefaultOption("Mapper.ba_min_num_residuals_for_cpu_multi_threading",
                    &mapper->ba_min_num_residuals_for_cpu_multi_threading);
   AddDefaultOption("Mapper.snapshot_path", &mapper->snapshot_path);

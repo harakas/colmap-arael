@@ -5,7 +5,7 @@ members = [".", "capi"]
 [workspace.dependencies]
 # threads: BundleAdjustmentArael.num_threads runs solves on several
 # threads
-arael = { version = "0.9.3", features = ["threads"] }
+arael = { version = "0.10.0", features = ["threads"] }
 
 [profile.release]
 codegen-units = 1
@@ -22,6 +22,16 @@ interfaces = ["cxx"]
 
 [dependencies]
 arael = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[features]
+# The GPU routes of the replay example (examples/replay.rs).
+gpu-cuda = ["arael/gpu-cuda"]
+gpu-hip = ["arael/gpu-hip"]
+gpu-cpu = ["arael/gpu-cpu"]
 
 # Added by cargo-arael. Model code generation runs inside the arael
 # proc-macros at compile time, and cargo builds proc-macros unoptimized

@@ -63,6 +63,8 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
       "ITERATIVE",
       "--BundleAdjustmentArael.ordering",
       "AMD",
+      "--Mapper.ba_local_gpu",
+      "1",
   };
   std::vector<char*> argv;
   argv.reserve(args.size());
@@ -76,6 +78,7 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
             options.bundle_adjustment->arael.get());
   EXPECT_EQ(options.mapper->ba_arael->schur_solve, AraelSchurSolve::ITERATIVE);
   EXPECT_EQ(options.mapper->ba_arael->ordering, AraelOrdering::AMD);
+  EXPECT_TRUE(options.mapper->ba_local_gpu);
   const BundleAdjustmentOptions global =
       options.mapper->GlobalBundleAdjustment();
   ASSERT_NE(global.arael, nullptr);

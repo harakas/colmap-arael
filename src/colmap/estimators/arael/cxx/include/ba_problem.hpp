@@ -5,8 +5,11 @@
 #include <cstdint>
 #include <cstddef>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <memory>
+#include <mutex>
+#include <utility>
 #include <vector>
 #include "arael/math.hpp"
 #include "arael/result.hpp"
@@ -42,6 +45,8 @@ using arael::LmResultT;
 using arael::LmIterT;
 using arael::LmStep;
 using arael::LmTiming;
+using arael::SetupTiming;
+using arael::GpuTiming;
 using arael::SolveFailureKind;
 using arael::DiagonalFault;
 using arael::SolveFailure;
@@ -57,10 +62,20 @@ using arael::PhaseTiming;
 using arael::FormTiming;
 using arael::StoreFootprint;
 using arael::SchurPolicy;
-using arael::FaerOrdering;
+using arael::SolveOrdering;
+using FaerOrdering [[deprecated("renamed to SolveOrdering")]] = arael::SolveOrdering;
 using arael::EnvelopeMode;
 using arael::BlockSupernodalMode;
-using arael::SchurSolve;
+using arael::SchurMethod;
+using SchurSolve [[deprecated("renamed to SchurMethod")]] = arael::SchurMethod;
+using arael::GpuBackend;
+using arael::GpuWide;
+using arael::GpuStaging;
+using arael::GpuSolve;
+using arael::GpuWork;
+using arael::HostAssembly;
+using arael::GpuReport;
+using arael::GpuInfo;
 using arael::SparseOptionsT;
 using arael::LogLevel;
 using arael::PanicError;
@@ -289,6 +304,11 @@ FixedObservation* ba_problem_fixed_image_obs_at(FixedImage*, uint32_t);
 bool ba_problem_fixed_image_obs_pop(FixedImage*);
 void ba_problem_fixed_image_obs_clear(FixedImage*);
 void ba_problem_fixed_image_obs_truncate(FixedImage*, uint32_t);
+uint32_t ba_problem_fixed_image_obs_push_n(FixedImage*, const uint64_t*, uint32_t);
+bool ba_problem_fixed_image_obs_set_point_n(FixedImage*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_fixed_image_obs_get_point_n(const FixedImage*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_fixed_image_obs_set_px_n(FixedImage*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_fixed_image_obs_get_px_n(const FixedImage*, uint32_t, double*, uint32_t, int64_t);
 uint32_t ba_problem_observation_point(const Observation*);
 void ba_problem_observation_set_point(Observation*, uint32_t);
 vect2d ba_problem_observation_px(const Observation*);
@@ -302,6 +322,11 @@ Observation* ba_problem_image_obs_at(Image*, uint32_t);
 bool ba_problem_image_obs_pop(Image*);
 void ba_problem_image_obs_clear(Image*);
 void ba_problem_image_obs_truncate(Image*, uint32_t);
+uint32_t ba_problem_image_obs_push_n(Image*, const uint64_t*, uint32_t);
+bool ba_problem_image_obs_set_point_n(Image*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_image_obs_get_point_n(const Image*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_image_obs_set_px_n(Image*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_image_obs_get_px_n(const Image*, uint32_t, double*, uint32_t, int64_t);
 vect3d ba_problem_point_pos(const Point*);
 void ba_problem_point_set_pos(Point*, vect3d);
 bool ba_problem_point_pos_optimize(const Point*);
@@ -399,6 +424,11 @@ RigFixedObservation* ba_problem_rig_fixed_image_obs_at(RigFixedImage*, uint32_t)
 bool ba_problem_rig_fixed_image_obs_pop(RigFixedImage*);
 void ba_problem_rig_fixed_image_obs_clear(RigFixedImage*);
 void ba_problem_rig_fixed_image_obs_truncate(RigFixedImage*, uint32_t);
+uint32_t ba_problem_rig_fixed_image_obs_push_n(RigFixedImage*, const uint64_t*, uint32_t);
+bool ba_problem_rig_fixed_image_obs_set_point_n(RigFixedImage*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_image_obs_get_point_n(const RigFixedImage*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_image_obs_set_px_n(RigFixedImage*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_image_obs_get_px_n(const RigFixedImage*, uint32_t, double*, uint32_t, int64_t);
 uint32_t ba_problem_rig_observation_point(const RigObservation*);
 void ba_problem_rig_observation_set_point(RigObservation*, uint32_t);
 vect2d ba_problem_rig_observation_px(const RigObservation*);
@@ -412,6 +442,11 @@ RigObservation* ba_problem_rig_image_obs_at(RigImage*, uint32_t);
 bool ba_problem_rig_image_obs_pop(RigImage*);
 void ba_problem_rig_image_obs_clear(RigImage*);
 void ba_problem_rig_image_obs_truncate(RigImage*, uint32_t);
+uint32_t ba_problem_rig_image_obs_push_n(RigImage*, const uint64_t*, uint32_t);
+bool ba_problem_rig_image_obs_set_point_n(RigImage*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_image_obs_get_point_n(const RigImage*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_image_obs_set_px_n(RigImage*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_image_obs_get_px_n(const RigImage*, uint32_t, double*, uint32_t, int64_t);
 quaternd ba_problem_pose_rot(const Pose*);
 void ba_problem_pose_set_rot(Pose*, quaternd);
 bool ba_problem_pose_rot_optimize(const Pose*);
@@ -435,6 +470,9 @@ Image* ba_problem_pose_images_at(Pose*, uint32_t);
 bool ba_problem_pose_images_pop(Pose*);
 void ba_problem_pose_images_clear(Pose*);
 void ba_problem_pose_images_truncate(Pose*, uint32_t);
+uint32_t ba_problem_pose_images_push_n(Pose*, const uint64_t*, uint32_t);
+bool ba_problem_pose_images_set_cam_n(Pose*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_pose_images_get_cam_n(const Pose*, uint32_t, uint32_t*, uint32_t, int64_t);
 uint32_t ba_problem_pose_rig_images_len(const Pose*);
 void ba_problem_pose_rig_images_reserve(Pose*, uint32_t);
 RigImage* ba_problem_pose_rig_images_push(Pose*);
@@ -442,6 +480,9 @@ RigImage* ba_problem_pose_rig_images_at(Pose*, uint32_t);
 bool ba_problem_pose_rig_images_pop(Pose*);
 void ba_problem_pose_rig_images_clear(Pose*);
 void ba_problem_pose_rig_images_truncate(Pose*, uint32_t);
+uint32_t ba_problem_pose_rig_images_push_n(Pose*, const uint64_t*, uint32_t);
+bool ba_problem_pose_rig_images_set_cam_n(Pose*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_pose_rig_images_get_cam_n(const Pose*, uint32_t, uint32_t*, uint32_t, int64_t);
 bool ba_problem_pose_has_prior(const Pose*);
 PositionPrior* ba_problem_pose_make_prior(Pose*);
 void ba_problem_pose_clear_prior(Pose*);
@@ -501,6 +542,24 @@ uint32_t ba_problem_poses_last_ref(const BaProblem*);
 Pose* ba_problem_poses_get(BaProblem*, uint32_t);
 bool ba_problem_poses_contains(const BaProblem*, uint32_t);
 Pose* ba_problem_poses_try_get(BaProblem*, uint32_t);
+uint32_t ba_problem_poses_push_n(BaProblem*, const uint64_t*, uint32_t);
+bool ba_problem_poses_set_rot_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_poses_get_rot_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_poses_set_rot_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_poses_get_rot_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_poses_set_tx_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_poses_get_tx_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_poses_set_tx_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_poses_get_tx_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_poses_set_ty_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_poses_get_ty_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_poses_set_ty_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_poses_get_ty_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_poses_set_tz_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_poses_get_tz_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_poses_set_tz_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_poses_get_tz_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_poses_get_refs_n(const BaProblem*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_points_len(const BaProblem*);
 void ba_problem_points_reserve(BaProblem*, uint32_t);
 Point* ba_problem_points_push(BaProblem*);
@@ -514,6 +573,12 @@ uint32_t ba_problem_points_last_ref(const BaProblem*);
 Point* ba_problem_points_get(BaProblem*, uint32_t);
 bool ba_problem_points_contains(const BaProblem*, uint32_t);
 Point* ba_problem_points_try_get(BaProblem*, uint32_t);
+uint32_t ba_problem_points_push_n(BaProblem*, const uint64_t*, uint32_t);
+bool ba_problem_points_set_pos_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_points_get_pos_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_points_set_pos_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_points_get_pos_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_points_get_refs_n(const BaProblem*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_cams_len(const BaProblem*);
 void ba_problem_cams_reserve(BaProblem*, uint32_t);
 Cam* ba_problem_cams_push(BaProblem*);
@@ -527,6 +592,72 @@ uint32_t ba_problem_cams_last_ref(const BaProblem*);
 Cam* ba_problem_cams_get(BaProblem*, uint32_t);
 bool ba_problem_cams_contains(const BaProblem*, uint32_t);
 Cam* ba_problem_cams_try_get(BaProblem*, uint32_t);
+uint32_t ba_problem_cams_push_n(BaProblem*, const uint64_t*, uint32_t);
+bool ba_problem_cams_set_model_n(BaProblem*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_model_n(const BaProblem*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_check_n(BaProblem*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_check_n(const BaProblem*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_fx_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_fx_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_fx_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_fx_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_fy_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_fy_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_fy_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_fy_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e0_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e0_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e0_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e0_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e1_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e1_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e1_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e1_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e2_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e2_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e2_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e2_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e3_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e3_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e3_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e3_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e4_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e4_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e4_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e4_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e5_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e5_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e5_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e5_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e6_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e6_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e6_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e6_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e7_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e7_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e7_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e7_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e8_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e8_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e8_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e8_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e9_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e9_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e9_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e9_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e10_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e10_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e10_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e10_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_e11_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_e11_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_e11_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_e11_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_set_pp_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_cams_get_pp_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_cams_set_pp_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_pp_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_cams_get_refs_n(const BaProblem*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_rig_cams_len(const BaProblem*);
 void ba_problem_rig_cams_reserve(BaProblem*, uint32_t);
 RigCam* ba_problem_rig_cams_push(BaProblem*);
@@ -540,6 +671,80 @@ uint32_t ba_problem_rig_cams_last_ref(const BaProblem*);
 RigCam* ba_problem_rig_cams_get(BaProblem*, uint32_t);
 bool ba_problem_rig_cams_contains(const BaProblem*, uint32_t);
 RigCam* ba_problem_rig_cams_try_get(BaProblem*, uint32_t);
+uint32_t ba_problem_rig_cams_push_n(BaProblem*, const uint64_t*, uint32_t);
+bool ba_problem_rig_cams_set_model_n(BaProblem*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_model_n(const BaProblem*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_check_n(BaProblem*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_check_n(const BaProblem*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_fx_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_fx_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_fx_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_fx_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_fy_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_fy_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_fy_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_fy_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e0_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e0_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e0_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e0_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e1_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e1_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e1_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e1_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e2_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e2_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e2_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e2_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e3_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e3_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e3_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e3_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e4_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e4_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e4_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e4_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e5_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e5_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e5_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e5_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e6_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e6_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e6_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e6_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e7_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e7_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e7_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e7_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e8_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e8_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e8_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e8_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e9_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e9_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e9_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e9_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e10_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e10_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e10_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e10_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e11_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e11_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_e11_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_e11_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_pp_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_pp_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_pp_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_pp_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_rot_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_rot_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_rot_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_rot_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_t_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_t_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_cams_set_t_optimize_n(BaProblem*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_t_optimize_n(const BaProblem*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_rig_cams_get_refs_n(const BaProblem*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_fixed_images_len(const BaProblem*);
 void ba_problem_fixed_images_reserve(BaProblem*, uint32_t);
 FixedImage* ba_problem_fixed_images_push(BaProblem*);
@@ -553,6 +758,14 @@ uint32_t ba_problem_fixed_images_last_ref(const BaProblem*);
 FixedImage* ba_problem_fixed_images_get(BaProblem*, uint32_t);
 bool ba_problem_fixed_images_contains(const BaProblem*, uint32_t);
 FixedImage* ba_problem_fixed_images_try_get(BaProblem*, uint32_t);
+uint32_t ba_problem_fixed_images_push_n(BaProblem*, const uint64_t*, uint32_t);
+bool ba_problem_fixed_images_set_cam_n(BaProblem*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_fixed_images_get_cam_n(const BaProblem*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_fixed_images_set_r_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_fixed_images_get_r_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_fixed_images_set_t_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_fixed_images_get_t_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_fixed_images_get_refs_n(const BaProblem*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_rig_fixed_images_len(const BaProblem*);
 void ba_problem_rig_fixed_images_reserve(BaProblem*, uint32_t);
 RigFixedImage* ba_problem_rig_fixed_images_push(BaProblem*);
@@ -566,6 +779,14 @@ uint32_t ba_problem_rig_fixed_images_last_ref(const BaProblem*);
 RigFixedImage* ba_problem_rig_fixed_images_get(BaProblem*, uint32_t);
 bool ba_problem_rig_fixed_images_contains(const BaProblem*, uint32_t);
 RigFixedImage* ba_problem_rig_fixed_images_try_get(BaProblem*, uint32_t);
+uint32_t ba_problem_rig_fixed_images_push_n(BaProblem*, const uint64_t*, uint32_t);
+bool ba_problem_rig_fixed_images_set_cam_n(BaProblem*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_images_get_cam_n(const BaProblem*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_images_set_r_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_images_get_r_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_images_set_t_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_images_get_t_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_fixed_images_get_refs_n(const BaProblem*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_rig_priors_len(const BaProblem*);
 void ba_problem_rig_priors_reserve(BaProblem*, uint32_t);
 RigPositionPrior* ba_problem_rig_priors_push(BaProblem*);
@@ -579,6 +800,16 @@ uint32_t ba_problem_rig_priors_last_ref(const BaProblem*);
 RigPositionPrior* ba_problem_rig_priors_get(BaProblem*, uint32_t);
 bool ba_problem_rig_priors_contains(const BaProblem*, uint32_t);
 RigPositionPrior* ba_problem_rig_priors_try_get(BaProblem*, uint32_t);
+uint32_t ba_problem_rig_priors_push_n(BaProblem*, const uint64_t*, uint32_t);
+bool ba_problem_rig_priors_set_pose_n(BaProblem*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_priors_get_pose_n(const BaProblem*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_priors_set_cam_n(BaProblem*, uint32_t, const uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_priors_get_cam_n(const BaProblem*, uint32_t, uint32_t*, uint32_t, int64_t);
+bool ba_problem_rig_priors_set_prior_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_priors_get_prior_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_priors_set_sqrt_info_n(BaProblem*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_rig_priors_get_sqrt_info_n(const BaProblem*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_rig_priors_get_refs_n(const BaProblem*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_loss(const BaProblem*);
 void ba_problem_set_loss(BaProblem*, uint32_t);
 double ba_problem_k2(const BaProblem*);
@@ -589,6 +820,8 @@ uint32_t ba_problem_prior_loss(const BaProblem*);
 void ba_problem_set_prior_loss(BaProblem*, uint32_t);
 double ba_problem_prior_k2(const BaProblem*);
 void ba_problem_set_prior_k2(BaProblem*, double);
+bool ba_problem_save_json(BaProblem*, const char*);
+bool ba_problem_load_json(BaProblem*, const char*);
 double ba_problem_cost(BaProblem*);
 int32_t ba_problem_solve_band(BaProblem*, uint32_t, const LmConfig*, LmResultT<double>*);
 void ba_problem_lm_config(uint32_t, LmConfig*);
@@ -598,13 +831,17 @@ const char* ba_problem_last_error(const BaProblem*);
 bool ba_problem_last_failure(const BaProblem*, SolveFailure*);
 const char* ba_problem_validate(BaProblem*);
 void ba_problem_set_log_level(uint32_t);
+void ba_problem_set_log_sink(void (*)(void*, uint32_t, const char*), void*);
 void ba_problem_pool_shutdown(void);
 void ba_problem_arael_version(AraelVersion*);
+uint64_t ba_problem_gpu_available(GpuInfo*, uint64_t);
+bool ba_problem_gpu_detect(GpuInfo*);
 void ba_problem_sparse_options(SparseOptions*);
 int32_t ba_problem_solve_dense(BaProblem*, const LmConfig*, LmResultT<double>*);
 int32_t ba_problem_solve_sparse(BaProblem*, const LmConfig*, const SparseOptions*, LmResultT<double>*);
 const char* ba_problem_result_report(void*, bool);
 bool ba_problem_result_plan(const void*, SchurPlan*);
+bool ba_problem_result_gpu(const void*, GpuReport*);
 uint64_t ba_problem_result_steps(const void*, LmStep*, uint64_t);
 void ba_problem_result_threads(const void*, ThreadReport*);
 uint64_t ba_problem_result_threads_held(const void*, StoreFootprint*, uint64_t);
@@ -635,6 +872,35 @@ inline void set_log_level(LogLevel level) {
     ffi::ba_problem_set_log_level(uint32_t(level));
 }
 
+/// Send arael's log messages to `sink(level, message)` instead of
+/// stderr; an empty `sink` puts stderr back. Process-wide: all models
+/// and roots share it. `message` is valid only during the call. The sink
+/// is called on whichever thread logs, several at once under threads, so
+/// it must be safe to call from any thread; an exception it throws is
+/// dropped. Must not be called from inside a sink.
+inline void set_log_sink(std::function<void(LogLevel, const char*)> sink) {
+    using Sink = std::function<void(LogLevel, const char*)>;
+    static std::mutex installing;
+    static std::unique_ptr<Sink> installed;
+    std::lock_guard<std::mutex> lock(installing);
+    if (!sink) {
+        ffi::ba_problem_set_log_sink(nullptr, nullptr);
+        installed.reset();
+        return;
+    }
+    auto next = std::make_unique<Sink>(std::move(sink));
+    ffi::ba_problem_set_log_sink(
+        [](void* user, uint32_t level, const char* message) {
+            try {
+                (*static_cast<Sink*>(user))(LogLevel(level), message);
+            } catch (...) {
+            }
+        },
+        next.get());
+    // the shim returned, so no call of the previous sink is running
+    installed = std::move(next);
+}
+
 /// Stop and join arael's sweep worker threads; the next threaded solve
 /// spawns them again. Process-wide. Without the `threads` feature no
 /// worker is ever spawned and it returns at once.
@@ -649,14 +915,48 @@ inline AraelVersion arael_version() {
     return v;
 }
 
+/// The machine's GPUs among the runtimes the interface was built with
+/// (ARAEL_GPU), the preferred first: discrete before integrated, then
+/// CUDA, HIP, Metal, then the lower index. No device is opened; the CPU
+/// device is not listed.
+///
+///     for (const auto& gpu : available_gpus())
+///         puts(gpu.name);
+inline std::vector<GpuInfo> available_gpus() {
+    std::vector<GpuInfo> out(ffi::ba_problem_gpu_available(nullptr, 0));
+    if (!out.empty()) {
+        // a device gone between the two calls leaves fewer
+        uint64_t n = ffi::ba_problem_gpu_available(out.data(), out.size());
+        if (n < out.size())
+            out.resize(n);
+    }
+    return out;
+}
+
+/// The preferred GPU of the machine, the first of available_gpus(),
+/// logged; empty without one.
+///
+///     if (auto gpu = detect_gpu()) {
+///         opts.gpu = gpu->backend;
+///         opts.gpu_index = gpu->index;
+///         opts.mixed_precision = !arael::has_f64(gpu->backend);   // Metal: f64 solves factor in f32
+///     }
+inline option<GpuInfo> detect_gpu() {
+    GpuInfo gpu{};
+    if (ffi::ba_problem_gpu_detect(&gpu))
+        return gpu;
+    return {};
+}
+
 class Covariance;
 
 /// A completed solve: the plain result fields plus ownership of the
 /// full Rust result behind them. report()/pretty_report() render the
 /// Rust-side text (status, cost, the timing breakdown and the
 /// backend's plan when gathered); plan() returns the sparse backend's
-/// SchurPlan as data, steps() the per-attempt timeline, threads() what
-/// the threads did, covariance() the covariance the config asked for.
+/// SchurPlan as data, gpu() what the solve did on its GPU, steps() the
+/// per-attempt timeline, threads() what the threads did, covariance()
+/// the covariance the config asked for.
 /// Copies share ownership of the Rust result.
 class LmResult : public LmResultT<double> {
 public:
@@ -679,6 +979,15 @@ public:
         SchurPlan p;
         if (detail && ffi::ba_problem_result_plan(detail, &p))
             return p;
+        return {};
+    }
+    /// What the solve did on the GPU it was given (SparseOptions::gpu);
+    /// empty for a solve without one. Its strings are valid until the
+    /// destruction of this result's last copy.
+    option<GpuReport> gpu() const {
+        GpuReport g;
+        if (detail && ffi::ba_problem_result_gpu(detail, &g))
+            return g;
         return {};
     }
     /// The per-attempt timeline (Rust's LmTiming::steps); empty
@@ -913,6 +1222,35 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_fixed_image_obs_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `point` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_point(uint32_t start, const PointRef* values, uint32_t n, int64_t stride = sizeof(PointRef)) {
+        return ffi::ba_problem_fixed_image_obs_set_point_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `point` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_point(uint32_t start, PointRef* out, uint32_t n, int64_t stride = sizeof(PointRef)) const {
+        return ffi::ba_problem_fixed_image_obs_get_point_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `px` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_px(uint32_t start, const vect2d* values, uint32_t n, int64_t stride = sizeof(vect2d)) {
+        return ffi::ba_problem_fixed_image_obs_set_px_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `px` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_px(uint32_t start, vect2d* out, uint32_t n, int64_t stride = sizeof(vect2d)) const {
+        return ffi::ba_problem_fixed_image_obs_get_px_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
 private:
     ffi::FixedImage* h_;
 };
@@ -1038,6 +1376,35 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_image_obs_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `point` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_point(uint32_t start, const PointRef* values, uint32_t n, int64_t stride = sizeof(PointRef)) {
+        return ffi::ba_problem_image_obs_set_point_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `point` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_point(uint32_t start, PointRef* out, uint32_t n, int64_t stride = sizeof(PointRef)) const {
+        return ffi::ba_problem_image_obs_get_point_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `px` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_px(uint32_t start, const vect2d* values, uint32_t n, int64_t stride = sizeof(vect2d)) {
+        return ffi::ba_problem_image_obs_set_px_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `px` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_px(uint32_t start, vect2d* out, uint32_t n, int64_t stride = sizeof(vect2d)) const {
+        return ffi::ba_problem_image_obs_get_px_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
 private:
     ffi::Image* h_;
 };
@@ -1287,6 +1654,35 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_rig_fixed_image_obs_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `point` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_point(uint32_t start, const PointRef* values, uint32_t n, int64_t stride = sizeof(PointRef)) {
+        return ffi::ba_problem_rig_fixed_image_obs_set_point_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `point` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_point(uint32_t start, PointRef* out, uint32_t n, int64_t stride = sizeof(PointRef)) const {
+        return ffi::ba_problem_rig_fixed_image_obs_get_point_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `px` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_px(uint32_t start, const vect2d* values, uint32_t n, int64_t stride = sizeof(vect2d)) {
+        return ffi::ba_problem_rig_fixed_image_obs_set_px_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `px` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_px(uint32_t start, vect2d* out, uint32_t n, int64_t stride = sizeof(vect2d)) const {
+        return ffi::ba_problem_rig_fixed_image_obs_get_px_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
 private:
     ffi::RigFixedImage* h_;
 };
@@ -1412,6 +1808,35 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_rig_image_obs_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `point` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_point(uint32_t start, const PointRef* values, uint32_t n, int64_t stride = sizeof(PointRef)) {
+        return ffi::ba_problem_rig_image_obs_set_point_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `point` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_point(uint32_t start, PointRef* out, uint32_t n, int64_t stride = sizeof(PointRef)) const {
+        return ffi::ba_problem_rig_image_obs_get_point_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `px` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_px(uint32_t start, const vect2d* values, uint32_t n, int64_t stride = sizeof(vect2d)) {
+        return ffi::ba_problem_rig_image_obs_set_px_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `px` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_px(uint32_t start, vect2d* out, uint32_t n, int64_t stride = sizeof(vect2d)) const {
+        return ffi::ba_problem_rig_image_obs_get_px_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
 private:
     ffi::RigImage* h_;
 };
@@ -1513,6 +1938,24 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_pose_images_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `cam` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_cam(uint32_t start, const CamRef* values, uint32_t n, int64_t stride = sizeof(CamRef)) {
+        return ffi::ba_problem_pose_images_set_cam_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `cam` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_cam(uint32_t start, CamRef* out, uint32_t n, int64_t stride = sizeof(CamRef)) const {
+        return ffi::ba_problem_pose_images_get_cam_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
 private:
     ffi::Pose* h_;
 };
@@ -1595,6 +2038,24 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_pose_rig_images_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `cam` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_cam(uint32_t start, const RigCamRef* values, uint32_t n, int64_t stride = sizeof(RigCamRef)) {
+        return ffi::ba_problem_pose_rig_images_set_cam_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `cam` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_cam(uint32_t start, RigCamRef* out, uint32_t n, int64_t stride = sizeof(RigCamRef)) const {
+        return ffi::ba_problem_pose_rig_images_get_cam_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
 private:
     ffi::Pose* h_;
 };
@@ -1934,6 +2395,107 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_poses_push_n(h_, nullptr, n);
+        return first;
+    }
+    static_assert(sizeof(bool) == 1, "a bool column crosses as one byte per value");
+    /// Sets `rot` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_rot(uint32_t start, const quaternd* values, uint32_t n, int64_t stride = sizeof(quaternd)) {
+        return ffi::ba_problem_poses_set_rot_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `rot` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_rot(uint32_t start, quaternd* out, uint32_t n, int64_t stride = sizeof(quaternd)) const {
+        return ffi::ba_problem_poses_get_rot_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `rot_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_rot_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_poses_set_rot_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `rot_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_rot_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_poses_get_rot_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `tx` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_tx(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_poses_set_tx_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `tx` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_tx(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_poses_get_tx_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `tx_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_tx_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_poses_set_tx_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `tx_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_tx_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_poses_get_tx_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `ty` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_ty(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_poses_set_ty_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `ty` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_ty(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_poses_get_ty_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `ty_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_ty_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_poses_set_ty_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `ty_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_ty_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_poses_get_ty_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `tz` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_tz(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_poses_set_tz_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `tz` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_tz(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_poses_get_tz_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `tz_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_tz_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_poses_set_tz_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `tz_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_tz_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_poses_get_tz_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// The refs of elements `start..start + n` into `out`, in index order;
+    /// false when the range exceeds the collection.
+    bool get_refs(uint32_t start, PoseRef* out, uint32_t n) const {
+        return ffi::ba_problem_poses_get_refs_n(h_, start, reinterpret_cast<uint32_t*>(out), n);
+    }
 private:
     ffi::BaProblem* h_;
 };
@@ -2028,6 +2590,41 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_points_push_n(h_, nullptr, n);
+        return first;
+    }
+    static_assert(sizeof(bool) == 1, "a bool column crosses as one byte per value");
+    /// Sets `pos` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_pos(uint32_t start, const vect3d* values, uint32_t n, int64_t stride = sizeof(vect3d)) {
+        return ffi::ba_problem_points_set_pos_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `pos` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_pos(uint32_t start, vect3d* out, uint32_t n, int64_t stride = sizeof(vect3d)) const {
+        return ffi::ba_problem_points_get_pos_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `pos_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_pos_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_points_set_pos_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `pos_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_pos_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_points_get_pos_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// The refs of elements `start..start + n` into `out`, in index order;
+    /// false when the range exceeds the collection.
+    bool get_refs(uint32_t start, PointRef* out, uint32_t n) const {
+        return ffi::ba_problem_points_get_refs_n(h_, start, reinterpret_cast<uint32_t*>(out), n);
+    }
 private:
     ffi::BaProblem* h_;
 };
@@ -2122,6 +2719,371 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_cams_push_n(h_, nullptr, n);
+        return first;
+    }
+    static_assert(sizeof(bool) == 1, "a bool column crosses as one byte per value");
+    /// Sets `model` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_model(uint32_t start, const uint32_t* values, uint32_t n, int64_t stride = sizeof(uint32_t)) {
+        return ffi::ba_problem_cams_set_model_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `model` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_model(uint32_t start, uint32_t* out, uint32_t n, int64_t stride = sizeof(uint32_t)) const {
+        return ffi::ba_problem_cams_get_model_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `check` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_check(uint32_t start, const uint32_t* values, uint32_t n, int64_t stride = sizeof(uint32_t)) {
+        return ffi::ba_problem_cams_set_check_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `check` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_check(uint32_t start, uint32_t* out, uint32_t n, int64_t stride = sizeof(uint32_t)) const {
+        return ffi::ba_problem_cams_get_check_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `fx` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_fx(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_fx_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `fx` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_fx(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_fx_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `fx_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_fx_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_fx_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `fx_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_fx_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_fx_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `fy` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_fy(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_fy_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `fy` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_fy(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_fy_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `fy_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_fy_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_fy_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `fy_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_fy_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_fy_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e0` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e0(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e0_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e0` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e0(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e0_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e0_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e0_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e0_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e0_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e0_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e0_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e1` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e1(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e1_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e1` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e1(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e1_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e1_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e1_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e1_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e1_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e1_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e1_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e2` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e2(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e2_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e2` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e2(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e2_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e2_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e2_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e2_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e2_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e2_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e2_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e3` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e3(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e3_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e3` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e3(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e3_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e3_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e3_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e3_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e3_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e3_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e3_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e4` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e4(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e4_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e4` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e4(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e4_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e4_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e4_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e4_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e4_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e4_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e4_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e5` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e5(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e5_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e5` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e5(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e5_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e5_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e5_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e5_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e5_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e5_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e5_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e6` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e6(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e6_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e6` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e6(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e6_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e6_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e6_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e6_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e6_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e6_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e6_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e7` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e7(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e7_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e7` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e7(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e7_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e7_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e7_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e7_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e7_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e7_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e7_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e8` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e8(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e8_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e8` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e8(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e8_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e8_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e8_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e8_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e8_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e8_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e8_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e9` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e9(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e9_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e9` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e9(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e9_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e9_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e9_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e9_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e9_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e9_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e9_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e10` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e10(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e10_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e10` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e10(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e10_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e10_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e10_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e10_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e10_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e10_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e10_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e11` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e11(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_cams_set_e11_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e11` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e11(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_cams_get_e11_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e11_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e11_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_e11_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e11_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e11_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_e11_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `pp` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_pp(uint32_t start, const vect2d* values, uint32_t n, int64_t stride = sizeof(vect2d)) {
+        return ffi::ba_problem_cams_set_pp_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `pp` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_pp(uint32_t start, vect2d* out, uint32_t n, int64_t stride = sizeof(vect2d)) const {
+        return ffi::ba_problem_cams_get_pp_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `pp_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_pp_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_cams_set_pp_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `pp_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_pp_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_cams_get_pp_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// The refs of elements `start..start + n` into `out`, in index order;
+    /// false when the range exceeds the collection.
+    bool get_refs(uint32_t start, CamRef* out, uint32_t n) const {
+        return ffi::ba_problem_cams_get_refs_n(h_, start, reinterpret_cast<uint32_t*>(out), n);
+    }
 private:
     ffi::BaProblem* h_;
 };
@@ -2216,6 +3178,415 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_rig_cams_push_n(h_, nullptr, n);
+        return first;
+    }
+    static_assert(sizeof(bool) == 1, "a bool column crosses as one byte per value");
+    /// Sets `model` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_model(uint32_t start, const uint32_t* values, uint32_t n, int64_t stride = sizeof(uint32_t)) {
+        return ffi::ba_problem_rig_cams_set_model_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `model` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_model(uint32_t start, uint32_t* out, uint32_t n, int64_t stride = sizeof(uint32_t)) const {
+        return ffi::ba_problem_rig_cams_get_model_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `check` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_check(uint32_t start, const uint32_t* values, uint32_t n, int64_t stride = sizeof(uint32_t)) {
+        return ffi::ba_problem_rig_cams_set_check_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `check` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_check(uint32_t start, uint32_t* out, uint32_t n, int64_t stride = sizeof(uint32_t)) const {
+        return ffi::ba_problem_rig_cams_get_check_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `fx` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_fx(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_fx_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `fx` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_fx(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_fx_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `fx_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_fx_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_fx_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `fx_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_fx_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_fx_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `fy` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_fy(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_fy_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `fy` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_fy(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_fy_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `fy_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_fy_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_fy_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `fy_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_fy_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_fy_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e0` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e0(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e0_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e0` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e0(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e0_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e0_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e0_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e0_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e0_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e0_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e0_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e1` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e1(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e1_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e1` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e1(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e1_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e1_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e1_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e1_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e1_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e1_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e1_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e2` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e2(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e2_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e2` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e2(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e2_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e2_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e2_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e2_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e2_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e2_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e2_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e3` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e3(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e3_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e3` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e3(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e3_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e3_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e3_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e3_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e3_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e3_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e3_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e4` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e4(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e4_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e4` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e4(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e4_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e4_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e4_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e4_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e4_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e4_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e4_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e5` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e5(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e5_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e5` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e5(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e5_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e5_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e5_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e5_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e5_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e5_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e5_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e6` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e6(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e6_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e6` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e6(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e6_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e6_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e6_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e6_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e6_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e6_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e6_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e7` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e7(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e7_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e7` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e7(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e7_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e7_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e7_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e7_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e7_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e7_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e7_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e8` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e8(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e8_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e8` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e8(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e8_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e8_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e8_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e8_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e8_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e8_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e8_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e9` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e9(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e9_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e9` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e9(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e9_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e9_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e9_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e9_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e9_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e9_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e9_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e10` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e10(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e10_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e10` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e10(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e10_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e10_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e10_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e10_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e10_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e10_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e10_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `e11` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e11(uint32_t start, const double* values, uint32_t n, int64_t stride = sizeof(double)) {
+        return ffi::ba_problem_rig_cams_set_e11_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `e11` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e11(uint32_t start, double* out, uint32_t n, int64_t stride = sizeof(double)) const {
+        return ffi::ba_problem_rig_cams_get_e11_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `e11_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_e11_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_e11_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `e11_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_e11_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_e11_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `pp` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_pp(uint32_t start, const vect2d* values, uint32_t n, int64_t stride = sizeof(vect2d)) {
+        return ffi::ba_problem_rig_cams_set_pp_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `pp` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_pp(uint32_t start, vect2d* out, uint32_t n, int64_t stride = sizeof(vect2d)) const {
+        return ffi::ba_problem_rig_cams_get_pp_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `pp_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_pp_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_pp_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `pp_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_pp_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_pp_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `rot` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_rot(uint32_t start, const quaternd* values, uint32_t n, int64_t stride = sizeof(quaternd)) {
+        return ffi::ba_problem_rig_cams_set_rot_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `rot` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_rot(uint32_t start, quaternd* out, uint32_t n, int64_t stride = sizeof(quaternd)) const {
+        return ffi::ba_problem_rig_cams_get_rot_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `rot_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_rot_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_rot_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `rot_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_rot_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_rot_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// Sets `t` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_t(uint32_t start, const vect3d* values, uint32_t n, int64_t stride = sizeof(vect3d)) {
+        return ffi::ba_problem_rig_cams_set_t_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `t` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_t(uint32_t start, vect3d* out, uint32_t n, int64_t stride = sizeof(vect3d)) const {
+        return ffi::ba_problem_rig_cams_get_t_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `t_optimize` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_t_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_rig_cams_set_t_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    }
+    /// Reads `t_optimize` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_t_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_rig_cams_get_t_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    }
+    /// The refs of elements `start..start + n` into `out`, in index order;
+    /// false when the range exceeds the collection.
+    bool get_refs(uint32_t start, RigCamRef* out, uint32_t n) const {
+        return ffi::ba_problem_rig_cams_get_refs_n(h_, start, reinterpret_cast<uint32_t*>(out), n);
+    }
 private:
     ffi::BaProblem* h_;
 };
@@ -2310,6 +3681,51 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_fixed_images_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `cam` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_cam(uint32_t start, const CamRef* values, uint32_t n, int64_t stride = sizeof(CamRef)) {
+        return ffi::ba_problem_fixed_images_set_cam_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `cam` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_cam(uint32_t start, CamRef* out, uint32_t n, int64_t stride = sizeof(CamRef)) const {
+        return ffi::ba_problem_fixed_images_get_cam_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `r` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_r(uint32_t start, const matrix3d* values, uint32_t n, int64_t stride = sizeof(matrix3d)) {
+        return ffi::ba_problem_fixed_images_set_r_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `r` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_r(uint32_t start, matrix3d* out, uint32_t n, int64_t stride = sizeof(matrix3d)) const {
+        return ffi::ba_problem_fixed_images_get_r_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `t` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_t(uint32_t start, const vect3d* values, uint32_t n, int64_t stride = sizeof(vect3d)) {
+        return ffi::ba_problem_fixed_images_set_t_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `t` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_t(uint32_t start, vect3d* out, uint32_t n, int64_t stride = sizeof(vect3d)) const {
+        return ffi::ba_problem_fixed_images_get_t_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// The refs of elements `start..start + n` into `out`, in index order;
+    /// false when the range exceeds the collection.
+    bool get_refs(uint32_t start, FixedImageRef* out, uint32_t n) const {
+        return ffi::ba_problem_fixed_images_get_refs_n(h_, start, reinterpret_cast<uint32_t*>(out), n);
+    }
 private:
     ffi::BaProblem* h_;
 };
@@ -2404,6 +3820,51 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_rig_fixed_images_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `cam` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_cam(uint32_t start, const RigCamRef* values, uint32_t n, int64_t stride = sizeof(RigCamRef)) {
+        return ffi::ba_problem_rig_fixed_images_set_cam_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `cam` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_cam(uint32_t start, RigCamRef* out, uint32_t n, int64_t stride = sizeof(RigCamRef)) const {
+        return ffi::ba_problem_rig_fixed_images_get_cam_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `r` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_r(uint32_t start, const matrix3d* values, uint32_t n, int64_t stride = sizeof(matrix3d)) {
+        return ffi::ba_problem_rig_fixed_images_set_r_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `r` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_r(uint32_t start, matrix3d* out, uint32_t n, int64_t stride = sizeof(matrix3d)) const {
+        return ffi::ba_problem_rig_fixed_images_get_r_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `t` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_t(uint32_t start, const vect3d* values, uint32_t n, int64_t stride = sizeof(vect3d)) {
+        return ffi::ba_problem_rig_fixed_images_set_t_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `t` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_t(uint32_t start, vect3d* out, uint32_t n, int64_t stride = sizeof(vect3d)) const {
+        return ffi::ba_problem_rig_fixed_images_get_t_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// The refs of elements `start..start + n` into `out`, in index order;
+    /// false when the range exceeds the collection.
+    bool get_refs(uint32_t start, RigFixedImageRef* out, uint32_t n) const {
+        return ffi::ba_problem_rig_fixed_images_get_refs_n(h_, start, reinterpret_cast<uint32_t*>(out), n);
+    }
 private:
     ffi::BaProblem* h_;
 };
@@ -2498,6 +3959,62 @@ public:
     };
     reverse_iterator rbegin() { return reverse_iterator(end()); }
     reverse_iterator rend() { return reverse_iterator(begin()); }
+    /// Appends `n` default elements in one call and returns the index of
+    /// the first; the set_<field>() calls below fill them in.
+    uint32_t push_many(uint32_t n) {
+        uint32_t first = size();
+        ffi::ba_problem_rig_priors_push_n(h_, nullptr, n);
+        return first;
+    }
+    /// Sets `pose` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_pose(uint32_t start, const PoseRef* values, uint32_t n, int64_t stride = sizeof(PoseRef)) {
+        return ffi::ba_problem_rig_priors_set_pose_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `pose` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_pose(uint32_t start, PoseRef* out, uint32_t n, int64_t stride = sizeof(PoseRef)) const {
+        return ffi::ba_problem_rig_priors_get_pose_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `cam` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_cam(uint32_t start, const RigCamRef* values, uint32_t n, int64_t stride = sizeof(RigCamRef)) {
+        return ffi::ba_problem_rig_priors_set_cam_n(h_, start, reinterpret_cast<const uint32_t*>(values), n, stride);
+    }
+    /// Reads `cam` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_cam(uint32_t start, RigCamRef* out, uint32_t n, int64_t stride = sizeof(RigCamRef)) const {
+        return ffi::ba_problem_rig_priors_get_cam_n(h_, start, reinterpret_cast<uint32_t*>(out), n, stride);
+    }
+    /// Sets `prior` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_prior(uint32_t start, const vect3d* values, uint32_t n, int64_t stride = sizeof(vect3d)) {
+        return ffi::ba_problem_rig_priors_set_prior_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `prior` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_prior(uint32_t start, vect3d* out, uint32_t n, int64_t stride = sizeof(vect3d)) const {
+        return ffi::ba_problem_rig_priors_get_prior_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// Sets `sqrt_info` of elements `start..start + n` from `values`, `stride`
+    /// bytes apart (0 sets every one to `values[0]`); false when the range
+    /// exceeds the collection.
+    bool set_sqrt_info(uint32_t start, const matrix3d* values, uint32_t n, int64_t stride = sizeof(matrix3d)) {
+        return ffi::ba_problem_rig_priors_set_sqrt_info_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
+    }
+    /// Reads `sqrt_info` of elements `start..start + n` into `out`, `stride`
+    /// bytes apart; false when the range exceeds the collection.
+    bool get_sqrt_info(uint32_t start, matrix3d* out, uint32_t n, int64_t stride = sizeof(matrix3d)) const {
+        return ffi::ba_problem_rig_priors_get_sqrt_info_n(h_, start, reinterpret_cast<double*>(out), n, stride);
+    }
+    /// The refs of elements `start..start + n` into `out`, in index order;
+    /// false when the range exceeds the collection.
+    bool get_refs(uint32_t start, RigPositionPriorRef* out, uint32_t n) const {
+        return ffi::ba_problem_rig_priors_get_refs_n(h_, start, reinterpret_cast<uint32_t*>(out), n);
+    }
 private:
     ffi::BaProblem* h_;
 };
@@ -2588,6 +4105,15 @@ public:
     /// this model.
     const char* validate() { return ffi::ba_problem_validate(h_); }
     const char* last_error() const { return ffi::ba_problem_last_error(h_); }
+    /// Write the model to `path` as JSON: every entity, its data,
+    /// and its parameters' values and optimize flags. False on
+    /// failure, the reason in last_error().
+    bool save_json(const char* path) { return ffi::ba_problem_save_json(h_, path); }
+    /// Replace the model with the one save_json() wrote to `path`.
+    /// Entity handles and references into the old model are invalid
+    /// after a load. False on failure, the model unchanged, the reason
+    /// in last_error().
+    bool load_json(const char* path) { return ffi::ba_problem_load_json(h_, path); }
 
 private:
     friend class LmSession;

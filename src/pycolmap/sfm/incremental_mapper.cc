@@ -200,6 +200,11 @@ void BindIncrementalPipeline(py::module& m) {
                      &Opts::ba_report_path,
                      "Path of a file every bundle adjustment appends one "
                      "line of JSON to; empty for none.")
+      .def_readwrite("ba_local_gpu",
+                     &Opts::ba_local_gpu,
+                     "Whether local bundle adjustment and the structure-less "
+                     "registration's pose refinement run on ba_arael's GPU; "
+                     "off, only global bundle adjustment does.")
       .def_readwrite("ba_arael",
                      &Opts::ba_arael,
                      "The arael solver options every bundle adjustment "

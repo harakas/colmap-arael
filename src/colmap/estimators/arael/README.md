@@ -34,7 +34,25 @@ cmake -S . -B build -DARAEL_ENABLED=ON ...
 
 The build needs a Rust toolchain (`cargo`) and builds the model crate's
 C library, which the COLMAP libraries link. `ARAEL_ENABLED` is off by
-default. The model needs arael 0.9.3 or later.
+default. The model needs arael 0.10.0 or later.
+
+`ARAEL_GPU` builds GPU runtimes into the backend, for
+`BundleAdjustmentArael.gpu` (see [On a GPU](#on-a-gpu)):
+
+```
+cmake -S . -B build -DARAEL_ENABLED=ON -DARAEL_GPU=cuda,hip ...
+```
+
+| `ARAEL_GPU` | GPU | needed at run time |
+|---|---|---|
+| `cuda` | NVIDIA | the CUDA driver library and NVRTC, CUDA's run-time compiler |
+| `hip` | AMD | the HIP runtime and hipRTC, from ROCm |
+| `metal` | Apple silicon | macOS |
+| `cpu` | none: arael's CPU device runs the GPU kernels on the host, for tests | a C++ compiler (`c++`) |
+
+The list is empty by default. A runtime loads its libraries when a
+solve first uses it, so the build needs no CUDA toolkit and no ROCm,
+and a build with a runtime runs on machines without that GPU.
 
 After a change to the model (`src/lib.rs`), regenerate the interface
 with [cargo-arael](https://crates.io/crates/cargo-arael) and commit it:
@@ -45,7 +63,7 @@ cd src/colmap/estimators/arael && cargo arael export
 
 The crate's `Cargo.toml` limits the export to the C++ interface
 (`interfaces = ["cxx"]`: `cxx/` and the `capi/` crate it builds on;
-cargo-arael 0.9.3 or later).
+cargo-arael 0.10.0 or later).
 
 ## Using it
 
@@ -79,6 +97,13 @@ The backend's options:
 | `BundleAdjustmentArael.max_cg_iterations` | 200 | iteration cap of the conjugate-gradient solves |
 | `BundleAdjustmentArael.ordering` | `AUTO` | elimination ordering (`AUTO`, `AMD`, `MARGINALIZE_FIRST`, `NATURAL`, `NESTED_DISSECTION`) |
 | `BundleAdjustmentArael.block_supernodal`, `.envelope` | `AUTO` | the reduced system's factorization route (`AUTO`, `ALWAYS`, `NEVER`) |
+| `BundleAdjustmentArael.mixed_precision` | 0 | factorize the reduced system in single precision and refine each solve against the double-precision system, at most `max_refinements` (4) steps, to a relative residual of `refine_tol` (1e-10) |
+| `BundleAdjustmentArael.gpu` | `NONE` | the GPU to solve on (`NONE`, `AUTO`, `CUDA`, `HIP`, `METAL`, `CPU`); see [On a GPU](#on-a-gpu) |
+| `BundleAdjustmentArael.gpu_index` | 0 | the GPU of that runtime, as the runtime numbers them; unused by `AUTO` |
+| `BundleAdjustmentArael.gpu_assembly` | 1 | the GPU also assembles and runs the solver loop; 0 leaves the assembly on the host |
+| `BundleAdjustmentArael.gpu_wide` | `DEFAULT` | the scalar the GPU computes in: `F64`, or `DF32` (two single-precision numbers, about 48 bits); `DEFAULT` is `F64`, and `DF32` on Metal |
+| `Mapper.ba_local_gpu` | 0 | local bundle adjustment and the structure-less registration's pose refinement on the GPU too |
+| `BundleAdjustmentArael.save_dir` | empty | a directory the solves save their cases to; see [Saving a solve](#saving-a-solve) |
 
 In pycolmap the same options are `BundleAdjustmentOptions.backend`
 (`pycolmap.BundleAdjustmentBackend.ARAEL`) and
@@ -87,14 +112,19 @@ for the mapper, `IncrementalPipelineOptions.ba_local_backend`,
 `ba_global_backend` and `ba_arael`, which it passes to every solve
 with its own iteration caps and thread count. An arael solve returns a
 `pycolmap.AraelBundleAdjustmentSummary`: iterations, costs, the
-termination, the linear solver's route, wall time and, with a record
-or at log level 3, the per-phase times.
+termination, the linear solver's route, what ran on the GPU, wall time
+and, with a record or at log level 3, the per-phase times.
 
 **Records.** `--BundleAdjustment.report_path <file>` appends one JSON
 line per bundle adjustment of either backend: call site, backend,
-problem size, iterations, costs, termination, threads, time.
+problem size, iterations, costs, termination, threads, time; for arael
+also the attempts that were not accepted, what the threads and the GPU
+did, and where the setup time went.
 The reconstruction benchmark (`benchmark/reconstruction/evaluate.py`)
 takes `--ba_backend arael` and `--ba_report`.
+
+**Log.** arael's warnings and errors go to COLMAP's log, prefixed
+`arael:`; at log level 3 so does its per-attempt trace.
 
 **Camera models:** all of COLMAP's, EQUIRECTANGULAR included (its
 image width and height stay constant, as in the Ceres backend). An
@@ -109,6 +139,64 @@ with a gradient tolerance of 10 for the local and 1 for the global
 adjustment and the function and parameter tolerances at 0. arael runs
 every stage of a solve on the mapper's thread count; COLMAP runs Ceres
 on one thread below its residual threshold.
+
+### On a GPU
+
+With a build that has a GPU runtime (`ARAEL_GPU`):
+
+```
+colmap mapper ... --BundleAdjustmentArael.gpu AUTO
+colmap bundle_adjuster ... --BundleAdjustmentArael.gpu CUDA
+```
+
+`AUTO` solves on the machine's GPU among the build's runtimes: a
+discrete GPU before an integrated one, then CUDA before HIP before
+Metal. Without a GPU it solves on the host. A runtime by name solves on
+that runtime's GPU number `gpu_index`; a runtime the build lacks stops
+COLMAP with an error.
+
+The GPU assembles the gradient and the Hessian, eliminates the points,
+factorizes the reduced camera system and runs the solver loop. The host
+analyses the problem's structure, once per solve. A GPU solve reaches
+the host's result to rounding.
+
+The mapper solves its global bundle adjustments on the GPU. Its local
+bundle adjustments and the structure-less registration's pose
+refinement stay on the host: they are small, and a GPU's setup costs
+them more than it saves. `--Mapper.ba_local_gpu 1` moves them to the
+GPU too.
+
+A solve's summary and record say what ran on its GPU, for example
+`cuda:0 NVIDIA GeForce RTX 4090 (sm_89), wide f64, assembly, solves and
+loop, f64 factor`.
+
+- A build's first solve on a GPU compiles the GPU kernels and caches
+  them on disk; that solve takes seconds longer.
+- The envelope factorization and the implicit conjugate gradients run
+  on the host. With a GPU, `envelope AUTO` does not take the envelope
+  route; `envelope ALWAYS` and `schur_solve ITERATIVE_IMPLICIT` leave
+  the GPU unused, and the log says so.
+- Metal has no double precision: a solve there needs
+  `mixed_precision`, and the host assembles. The fork is not tested on
+  Metal.
+
+### Saving a solve
+
+`--BundleAdjustmentArael.save_dir <dir>` saves solves as cases: the
+model before the solve as JSON (`<site>-<process>-<n>.json`) and beside
+it the solve's settings and record (`.solve.json`). A case is kept when
+its solve had at least `save_min_failures` (1) failed factorizations; 0
+keeps every solve. A process keeps at most `save_max_cases` (50); 0 for
+no limit.
+
+The model crate's replay example solves a case again without COLMAP,
+with the saved settings or with others:
+
+```
+cd src/colmap/estimators/arael
+cargo run --release --features gpu-cuda --example replay -- <case>.json \
+    [--gpu none|cuda|hip|cpu] [--mixed on|off] [--threads N] [--verbose] [--rounds N]
+```
 
 ## Benchmark
 

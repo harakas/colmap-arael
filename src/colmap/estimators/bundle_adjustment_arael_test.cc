@@ -9,10 +9,17 @@
 #include "colmap/scene/reconstruction_matchers.h"
 #include "colmap/scene/synthetic.h"
 #include "colmap/sensor/models.h"
+#include "colmap/util/string.h"
 #include "colmap/util/testing.h"
 
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -913,6 +920,11 @@ TEST(AraelBundleAdjuster, SolveRecord) {
   EXPECT_NE(lines[0].find("\"backend\": \"arael\""), std::string::npos);
   EXPECT_NE(lines[0].find("\"iterations\": "), std::string::npos);
   EXPECT_NE(lines[0].find("\"timing\": {"), std::string::npos);
+  EXPECT_NE(lines[0].find("\"setup\": {\"blocks\": "), std::string::npos);
+  EXPECT_NE(lines[0].find("\"factorization_failures\": "), std::string::npos);
+  EXPECT_NE(lines[0].find("\"thread_use\": {\"sweeps\": "), std::string::npos);
+  EXPECT_NE(lines[0].find("\"rejected\": "), std::string::npos);
+  EXPECT_NE(lines[0].find("\"gpu_layout\": "), std::string::npos);
   EXPECT_NE(lines[0].find("\"termination\": \"converged\""), std::string::npos);
 }
 
@@ -958,6 +970,298 @@ TEST(AraelBundleAdjuster, Drivers) {
     EXPECT_EQ(summary->termination_type,
               BundleAdjustmentTerminationType::CONVERGENCE);
   }
+}
+
+Reconstruction CancellationReconstruction(BundleAdjustmentConfig* config);
+
+// Every damped attempt is accepted, not factorized, or rejected; the
+// summary counts each.
+TEST(AraelBundleAdjuster, AttemptsAddUp) {
+  BundleAdjustmentConfig config;
+  Reconstruction reconstruction = CancellationReconstruction(&config);
+  BundleAdjustmentOptions options;
+  // a start far from Gauss-Newton: some steps are rejected
+  options.arael->initial_lambda = 1e-12;
+  const auto summary = SolveArael(options, config, reconstruction);
+  const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+  EXPECT_GT(s.num_iterations, 0);
+  EXPECT_EQ(s.num_iterations,
+            s.num_accepted_iterations + s.num_factorization_failures +
+                s.num_rejected_steps);
+}
+
+// A solve saves its case to save_dir: the model before the solve as JSON,
+// and beside it the settings and the record. With save_min_failures 0
+// every case is kept; with a bar no solve reaches, none is.
+TEST(AraelBundleAdjuster, SavesCases) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  const std::filesystem::path dir = CreateTestDir() / "kept";
+  Reconstruction solved = reconstruction;
+  BundleAdjustmentOptions options;
+  options.arael->save_dir = dir.string();
+  options.arael->save_min_failures = 0;
+  options.report_site = "global";
+  SolveArael(options, config, solved);
+  std::vector<std::filesystem::path> models, settings;
+  for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+    const std::string file = entry.path().filename().string();
+    (file.find(".solve.json") != std::string::npos ? settings : models)
+        .push_back(entry.path());
+  }
+  ASSERT_EQ(models.size(), 1);
+  ASSERT_EQ(settings.size(), 1);
+  EXPECT_EQ(models[0].filename().string().rfind("global-", 0), 0);
+  std::ifstream model_file(models[0]);
+  const std::string model((std::istreambuf_iterator<char>(model_file)),
+                          std::istreambuf_iterator<char>());
+  EXPECT_NE(model.find("\"points\""), std::string::npos);
+  std::ifstream settings_file(settings[0]);
+  const std::string text((std::istreambuf_iterator<char>(settings_file)),
+                         std::istreambuf_iterator<char>());
+  EXPECT_NE(text.find("\"lm\": {\"preset\": "), std::string::npos);
+  EXPECT_NE(text.find("\"sparse\": {\"schur\": "), std::string::npos);
+  EXPECT_NE(text.find("\"record\": {"), std::string::npos);
+
+  // a bar no solve reaches keeps nothing
+  const std::filesystem::path none = CreateTestDir() / "none";
+  Reconstruction again = reconstruction;
+  options.arael->save_dir = none.string();
+  options.arael->save_min_failures = 1000000;
+  SolveArael(options, config, again);
+  EXPECT_TRUE(!std::filesystem::exists(none) ||
+              std::filesystem::is_empty(none));
+}
+
+// The summary says what the threads did: the counts asked for, resolved,
+// and whether the model's sweeps went over several stores.
+TEST(AraelBundleAdjuster, ThreadUse) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  Reconstruction solved = reconstruction;
+  BundleAdjustmentOptions options;
+  options.arael->num_threads = 3;
+  const auto summary = SolveArael(options, config, solved);
+  const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+  EXPECT_EQ(s.num_threads, 3);
+  EXPECT_EQ(s.sweep_threads, 3);
+  EXPECT_EQ(s.linear_threads, 3);
+  // the model has a threaded sweep path
+  EXPECT_NE(s.assembly_threaded, -1);
+  EXPECT_NE(s.cost_threaded, -1);
+}
+
+// The warnings arael sent to COLMAP's log while the sink lives.
+class AraelWarnings : public google::LogSink {
+ public:
+  AraelWarnings() { google::AddLogSink(this); }
+  ~AraelWarnings() override { google::RemoveLogSink(this); }
+
+  void send(google::LogSeverity severity,
+            const char* /*full_filename*/,
+            const char* /*base_filename*/,
+            int /*line*/,
+            const struct ::tm* /*tm_time*/,
+            const char* message,
+            size_t message_len) override {
+    const std::string text(message, message_len);
+    if (severity == google::GLOG_WARNING && text.rfind("arael: ", 0) == 0) {
+      warnings_.push_back(text);
+    }
+  }
+
+  bool Has(const std::string& part) const {
+    for (const std::string& warning : warnings_) {
+      if (warning.find(part) != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+ private:
+  std::vector<std::string> warnings_;
+};
+
+// arael's messages go to COLMAP's log, so a setting a route ignores is a
+// warning there: conjugate gradients on the host ignore mixed precision.
+TEST(AraelBundleAdjuster, WarningsReachTheLog) {
+  BundleAdjustmentConfig config;
+  Reconstruction reconstruction = CancellationReconstruction(&config);
+  BundleAdjustmentOptions options;
+  options.arael->schur_solve = AraelSchurSolve::ITERATIVE;
+  options.arael->mixed_precision = true;
+  AraelWarnings warnings;
+  SolveArael(options, config, reconstruction);
+  EXPECT_TRUE(warnings.Has("mixed precision is ignored"));
+}
+
+// A solve on `gpu`, or nothing when this build lacks that GPU's runtime
+// (ARAEL_GPU): asking for it then throws, as for a backend not compiled in.
+std::shared_ptr<BundleAdjustmentSummary> SolveAraelOnGpu(
+    const AraelGpu gpu,
+    const BundleAdjustmentConfig& config,
+    Reconstruction& reconstruction) {
+  BundleAdjustmentOptions options;
+  options.arael->gpu = gpu;
+  try {
+    return SolveArael(options, config, reconstruction);
+  } catch (const std::invalid_argument& error) {
+    EXPECT_NE(std::string(error.what()).find("not available"),
+              std::string::npos)
+        << error.what();
+    return nullptr;
+  }
+}
+
+// A solve on a GPU reaches the host's result, and the summary says what ran
+// there: on arael's CPU device, which needs no GPU, and on the machine's
+// preferred GPU (AUTO), each where the build has the runtime.
+TEST(AraelBundleAdjuster, GpuSolveReachesTheHostsResult) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  Reconstruction on_host = reconstruction;
+  const auto host_summary =
+      SolveArael(BundleAdjustmentOptions(), config, on_host);
+  const AraelBundleAdjustmentSummary& host =
+      GetAraelSummary(host_summary.get());
+  EXPECT_TRUE(host.gpu.empty());
+
+  int num_gpu_solves = 0;
+  for (const AraelGpu gpu : {AraelGpu::CPU, AraelGpu::AUTO}) {
+    std::ostringstream name;
+    name << gpu;
+    SCOPED_TRACE(name.str());
+    Reconstruction on_gpu = reconstruction;
+    const auto summary = SolveAraelOnGpu(gpu, config, on_gpu);
+    if (summary == nullptr) {
+      continue;
+    }
+    const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+    if (gpu == AraelGpu::AUTO && s.gpu.empty()) {
+      // the machine has no GPU of the build's runtimes: solved on the host
+      continue;
+    }
+    ++num_gpu_solves;
+    EXPECT_EQ(summary->termination_type,
+              BundleAdjustmentTerminationType::CONVERGENCE);
+    EXPECT_NE(s.gpu.find("assembly, solves and loop"), std::string::npos)
+        << s.gpu;
+    EXPECT_NEAR(s.final_cost, host.final_cost, 1e-6 * host.final_cost);
+    for (const auto& [point3D_id, point3D] : on_host.Points3D()) {
+      EXPECT_LT((on_gpu.Point3D(point3D_id).xyz - point3D.xyz).norm(), 1e-4);
+    }
+  }
+  if (num_gpu_solves == 0) {
+    GTEST_SKIP() << "this build has no GPU runtime (ARAEL_GPU)";
+  }
+}
+
+// The machine's GPUs are listed as the options name them, and AUTO solves
+// on the first of them.
+TEST(AraelBundleAdjuster, AvailableGpus) {
+  const std::vector<AraelGpuDevice>& gpus = AraelAvailableGpus();
+  for (const AraelGpuDevice& gpu : gpus) {
+    EXPECT_TRUE(gpu.gpu == AraelGpu::CUDA || gpu.gpu == AraelGpu::HIP ||
+                gpu.gpu == AraelGpu::METAL)
+        << gpu.gpu;
+    EXPECT_GE(gpu.index, 0);
+    EXPECT_FALSE(gpu.name.empty());
+  }
+  if (gpus.empty()) {
+    GTEST_SKIP() << "the machine has no GPU of the build's runtimes";
+  }
+  BundleAdjustmentConfig config;
+  Reconstruction reconstruction = CancellationReconstruction(&config);
+  BundleAdjustmentOptions options;
+  options.arael->gpu = AraelGpu::AUTO;
+  const auto summary = SolveArael(options, config, reconstruction);
+  std::ostringstream label;
+  label << gpus.front().gpu;
+  std::string expected = label.str();
+  StringToLower(&expected);
+  expected += ":" + std::to_string(gpus.front().index) + " " +
+              gpus.front().name;
+  EXPECT_EQ(GetAraelSummary(summary.get()).gpu.rfind(expected, 0), 0)
+      << GetAraelSummary(summary.get()).gpu << " against " << expected;
+}
+
+// With the GPU's assembly off the host assembles and the GPU solves, to the
+// same result.
+TEST(AraelBundleAdjuster, GpuSolvesWithHostAssembly) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  Reconstruction on_host = reconstruction;
+  const auto host_summary =
+      SolveArael(BundleAdjustmentOptions(), config, on_host);
+
+  Reconstruction on_gpu = reconstruction;
+  BundleAdjustmentOptions options;
+  options.arael->gpu = AraelGpu::CPU;
+  options.arael->gpu_assembly = false;
+  std::shared_ptr<BundleAdjustmentSummary> summary;
+  try {
+    summary = SolveArael(options, config, on_gpu);
+  } catch (const std::invalid_argument&) {
+    GTEST_SKIP() << "this build has no CPU device (ARAEL_GPU=cpu)";
+  }
+  const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+  EXPECT_EQ(summary->termination_type,
+            BundleAdjustmentTerminationType::CONVERGENCE);
+  EXPECT_NE(s.gpu.find("solves"), std::string::npos) << s.gpu;
+  EXPECT_EQ(s.gpu.find("assembly, solves and loop"), std::string::npos)
+      << s.gpu;
+  EXPECT_NEAR(s.final_cost,
+              GetAraelSummary(host_summary.get()).final_cost,
+              1e-6 * s.final_cost);
+}
+
+// With a GPU the envelope route is taken only when asked for by name; it
+// runs on the host, so the GPU is then unused and the log says so.
+TEST(AraelBundleAdjuster, EnvelopeRouteLeavesTheGpuUnused) {
+  BundleAdjustmentConfig config;
+  Reconstruction reconstruction = CancellationReconstruction(&config);
+  BundleAdjustmentOptions options;
+  options.arael->gpu = AraelGpu::CPU;
+  options.arael->envelope = AraelRouteMode::ALWAYS;
+  AraelWarnings warnings;
+  std::shared_ptr<BundleAdjustmentSummary> summary;
+  try {
+    summary = SolveArael(options, config, reconstruction);
+  } catch (const std::invalid_argument&) {
+    GTEST_SKIP() << "this build has no CPU device (ARAEL_GPU=cpu)";
+  }
+  const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+  EXPECT_EQ(summary->termination_type,
+            BundleAdjustmentTerminationType::CONVERGENCE);
+  EXPECT_NE(s.gpu.find("not used"), std::string::npos) << s.gpu;
+  EXPECT_TRUE(warnings.Has("was given and is not used"));
+}
+
+// A GPU whose runtime the build lacks is an error of the configuration: the
+// solve throws, naming what is missing, and changes nothing. Metal's
+// runtime is in no build outside macOS.
+TEST(AraelBundleAdjuster, GpuWithoutItsRuntimeThrows) {
+#ifdef __APPLE__
+  GTEST_SKIP() << "a macOS build can have every runtime";
+#else
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  Reconstruction solved = reconstruction;
+  BundleAdjustmentOptions options;
+  options.arael->gpu = AraelGpu::METAL;
+  std::string message;
+  try {
+    SolveArael(options, config, solved);
+  } catch (const std::invalid_argument& error) {
+    message = error.what();
+  }
+  EXPECT_NE(message.find("not available"), std::string::npos) << message;
+  EXPECT_NE(message.find("ARAEL_GPU"), std::string::npos) << message;
+  for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
+    EXPECT_EQ(solved.Point3D(point3D_id).xyz, point3D.xyz);
+  }
+#endif
 }
 
 Reconstruction CancellationReconstruction(BundleAdjustmentConfig* config) {

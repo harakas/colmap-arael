@@ -10,11 +10,17 @@
 #include "colmap/util/logging.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iomanip>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -33,6 +39,7 @@ struct Model {
   using Problem = colmap_arael::BaProblem;
   using Pose = colmap_arael::Pose;
   using Point = colmap_arael::Point;
+  using PointRef = colmap_arael::PointRef;
   using PositionPrior = colmap_arael::PositionPrior;
   using RigPositionPrior = colmap_arael::RigPositionPrior;
   using LmConfig = colmap_arael::LmConfig;
@@ -269,10 +276,26 @@ int NumRigCamParams(Cam cam) {
          3 * cam.t_optimize();
 }
 
-// The solver's observer for BundleAdjustmentOptions::check_if_stopped,
-// which `user` points at: false stops the solve.
-bool ContinueUnlessStopped(void* user, const colmap_arael::LmIter*) noexcept {
-  return !(*static_cast<const std::function<bool()>*>(user))();
+// What the solver's observer counts of a solve's damped attempts, and
+// BundleAdjustmentOptions::check_if_stopped, which it asks after each.
+struct AttemptObserver {
+  const std::function<bool()>* check_if_stopped = nullptr;
+  // Attempts whose damped system did not factorize, and attempts whose
+  // step raised the cost; the rest were accepted.
+  int factorization_failures = 0;
+  int rejected_steps = 0;
+};
+
+// The solver's observer, `user` an AttemptObserver: false stops the solve.
+bool ObserveAttempt(void* user, const colmap_arael::LmIter* iter) noexcept {
+  AttemptObserver& observer = *static_cast<AttemptObserver*>(user);
+  if (iter->factorization_failed) {
+    ++observer.factorization_failures;
+  } else if (!iter->accepted) {
+    ++observer.rejected_steps;
+  }
+  return !(observer.check_if_stopped != nullptr &&
+           *observer.check_if_stopped && (*observer.check_if_stopped)());
 }
 
 Model::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options) {
@@ -309,11 +332,111 @@ Model::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options) {
   if (options.min_diagonal > 0) {
     config.min_diagonal = options.min_diagonal;
   }
-  // arael's per-iteration trace (cost, damping, accepted) on stderr,
+  // arael's per-iteration trace (cost, damping, accepted) in the log,
   // and its per-phase timing for the summary line.
   config.verbose = VLOG_IS_ON(3);
   config.gather_timing = VLOG_IS_ON(3);
   return config;
+}
+
+// A solve's case, for the model crate's replay (examples/replay.rs): the
+// model before the solve, saved as JSON, and beside it the solve's
+// effective settings and its record.
+template <typename F>
+std::string JsonOptional(const arael::option<F>& v) {
+  return v ? JsonNumber(static_cast<double>(*v)) : std::string("null");
+}
+
+template <typename LmConfig>
+std::string JsonLmConfig(const LmConfig& c) {
+  std::ostringstream j;
+  j << "{\"preset\": " << static_cast<uint32_t>(c.preset)
+    << ", \"max_iters\": " << c.max_iters
+    << ", \"min_iters\": " << c.min_iters
+    << ", \"patience\": " << c.patience
+    << ", \"num_threads\": " << c.num_threads
+    << ", \"abs_precision\": " << JsonNumber(c.abs_precision)
+    << ", \"rel_precision\": " << JsonNumber(c.rel_precision)
+    << ", \"initial_lambda\": " << JsonNumber(c.initial_lambda)
+    << ", \"cost_threshold\": " << JsonNumber(c.cost_threshold)
+    << ", \"lambda_floor\": " << JsonNumber(c.lambda_floor)
+    << ", \"gradient_tolerance\": " << JsonOptional(c.gradient_tolerance)
+    << ", \"parameter_tolerance\": " << JsonOptional(c.parameter_tolerance)
+    << ", \"predicted_reduction_tolerance\": "
+    << JsonOptional(c.predicted_reduction_tolerance)
+    << ", \"min_diagonal\": " << JsonOptional(c.min_diagonal)
+    << ", \"time_limit_seconds\": " << JsonOptional(c.time_limit_seconds)
+    << ", \"assembly_threads\": " << JsonOptional(c.assembly_threads)
+    << ", \"max_accepted_iters\": " << JsonOptional(c.max_accepted_iters)
+    << "}";
+  return j.str();
+}
+
+template <typename SparseOptions>
+std::string JsonSparseOptions(const SparseOptions& s) {
+  const auto u = [](auto e) { return static_cast<uint32_t>(e); };
+  std::ostringstream j;
+  j << "{\"schur\": " << u(s.schur) << ", \"ordering\": " << u(s.ordering)
+    << ", \"envelope\": " << u(s.envelope)
+    << ", \"envelope_panel_width\": " << s.envelope_panel_width
+    << ", \"supernodal\": " << (s.supernodal ? "true" : "false")
+    << ", \"narrow_band\": " << (s.narrow_band ? "true" : "false")
+    << ", \"flop_margin\": " << JsonNumber(s.flop_margin)
+    << ", \"obvious_flop_ratio\": " << JsonNumber(s.obvious_flop_ratio)
+    << ", \"cg_tol\": " << JsonNumber(s.cg_tol)
+    << ", \"schur_solve\": " << u(s.schur_solve)
+    << ", \"cg_max_iters\": " << s.cg_max_iters
+    << ", \"cg_restart_every\": " << s.cg_restart_every
+    << ", \"block_supernodal\": " << u(s.block_supernodal)
+    << ", \"block_supernodal_batch\": " << JsonNumber(s.block_supernodal_batch)
+    << ", \"block_supernodal_memory_lean\": "
+    << (s.block_supernodal_memory_lean ? "true" : "false")
+    << ", \"mixed_precision\": " << (s.mixed_precision ? "true" : "false")
+    << ", \"max_refinements\": " << s.max_refinements
+    << ", \"refine_tol\": " << JsonNumber(s.refine_tol)
+    << ", \"gpu\": " << u(s.gpu) << ", \"gpu_index\": " << s.gpu_index
+    << ", \"gpu_assembly\": " << (s.gpu_assembly ? "true" : "false")
+    << ", \"gpu_wide\": " << u(s.gpu_wide)
+    << ", \"gpu_staging\": " << u(s.gpu_staging) << "}";
+  return j.str();
+}
+
+// The cases a process has saved and kept, numbered across its solves, and
+// the process's tag in their names (its start time), so that processes
+// sharing a save_dir do not overwrite each other's cases.
+std::atomic<int> g_case_count{0};
+std::atomic<int> g_cases_kept{0};
+const std::string g_case_tag = std::to_string(
+    std::chrono::system_clock::now().time_since_epoch().count());
+
+// arael's log messages go to COLMAP's log, from the first adjuster on:
+// its errors and warnings as such, the rest as information (the GPU
+// detected and, at log level 3, the per-attempt trace).
+void SendAraelLogToColmap() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    colmap_arael::set_log_sink(
+        [](const arael::LogLevel level, const char* message) {
+          switch (level) {
+            case arael::LogLevel::Error:
+              LOG(ERROR) << "arael: " << message;
+              break;
+            case arael::LogLevel::Warn:
+              LOG(WARNING) << "arael: " << message;
+              break;
+            default:
+              LOG(INFO) << "arael: " << message;
+              break;
+          }
+        });
+  });
+}
+
+// The machine's preferred GPU among the build's runtimes (AraelGpu::AUTO),
+// asked once per process; empty without one.
+const arael::option<arael::GpuInfo>& DetectedGpu() {
+  static const arael::option<arael::GpuInfo> gpu = colmap_arael::detect_gpu();
+  return gpu;
 }
 
 Model::SparseOptions CreateSparseOptions(
@@ -332,31 +455,31 @@ Model::SparseOptions CreateSparseOptions(
   }
   switch (options.schur_solve) {
     case AraelSchurSolve::FACTORIZE:
-      sparse.schur_solve = arael::SchurSolve::Factorize;
+      sparse.schur_solve = arael::SchurMethod::Factorize;
       break;
     case AraelSchurSolve::ITERATIVE:
-      sparse.schur_solve = arael::SchurSolve::Iterative;
+      sparse.schur_solve = arael::SchurMethod::Iterative;
       break;
     case AraelSchurSolve::ITERATIVE_IMPLICIT:
-      sparse.schur_solve = arael::SchurSolve::IterativeImplicit;
+      sparse.schur_solve = arael::SchurMethod::IterativeImplicit;
       break;
   }
   sparse.cg_max_iters = options.max_cg_iterations;
   switch (options.ordering) {
     case AraelOrdering::AUTO:
-      sparse.ordering = arael::FaerOrdering::Auto;
+      sparse.ordering = arael::SolveOrdering::Auto;
       break;
     case AraelOrdering::AMD:
-      sparse.ordering = arael::FaerOrdering::Amd;
+      sparse.ordering = arael::SolveOrdering::Amd;
       break;
     case AraelOrdering::MARGINALIZE_FIRST:
-      sparse.ordering = arael::FaerOrdering::MarginalizeFirst;
+      sparse.ordering = arael::SolveOrdering::MarginalizeFirst;
       break;
     case AraelOrdering::NATURAL:
-      sparse.ordering = arael::FaerOrdering::Natural;
+      sparse.ordering = arael::SolveOrdering::Natural;
       break;
     case AraelOrdering::NESTED_DISSECTION:
-      sparse.ordering = arael::FaerOrdering::NestedDissection;
+      sparse.ordering = arael::SolveOrdering::NestedDissection;
       break;
   }
   const auto mode = [](const AraelRouteMode m) {
@@ -381,7 +504,111 @@ Model::SparseOptions CreateSparseOptions(
       sparse.envelope = arael::EnvelopeMode::Never;
       break;
   }
+  sparse.mixed_precision = options.mixed_precision;
+  sparse.max_refinements = static_cast<uint32_t>(options.max_refinements);
+  sparse.refine_tol = options.refine_tol;
+  switch (options.gpu) {
+    case AraelGpu::NONE:
+      sparse.gpu = arael::GpuBackend::None;
+      break;
+    case AraelGpu::AUTO:
+      if (const auto& gpu = DetectedGpu()) {
+        sparse.gpu = gpu->backend;
+        sparse.gpu_index = gpu->index;
+      } else {
+        sparse.gpu = arael::GpuBackend::None;
+      }
+      break;
+    case AraelGpu::CUDA:
+      sparse.gpu = arael::GpuBackend::Cuda;
+      break;
+    case AraelGpu::HIP:
+      sparse.gpu = arael::GpuBackend::Hip;
+      break;
+    case AraelGpu::METAL:
+      sparse.gpu = arael::GpuBackend::Metal;
+      break;
+    case AraelGpu::CPU:
+      sparse.gpu = arael::GpuBackend::Cpu;
+      break;
+  }
+  if (options.gpu != AraelGpu::AUTO) {
+    sparse.gpu_index = static_cast<uint32_t>(options.gpu_index);
+  }
+  // With a GPU the envelope route is taken only when asked for by name: it
+  // runs on the host, and arael's AUTO weighs it against the host's
+  // factorization, not the GPU's.
+  if (sparse.gpu != arael::GpuBackend::None &&
+      options.envelope == AraelRouteMode::AUTO) {
+    sparse.envelope = arael::EnvelopeMode::Never;
+  }
+  sparse.gpu_assembly = options.gpu_assembly;
+  switch (options.gpu_wide) {
+    case AraelGpuWide::DEFAULT:
+      sparse.gpu_wide = arael::GpuWide::Default;
+      break;
+    case AraelGpuWide::F64:
+      sparse.gpu_wide = arael::GpuWide::F64;
+      break;
+    case AraelGpuWide::DF32:
+      sparse.gpu_wide = arael::GpuWide::Df32;
+      break;
+  }
   return sparse;
+}
+
+// What a solve did on its GPU, in one line: the device, how much of the
+// solve ran there and how it solved.
+std::string DescribeGpu(const arael::GpuReport& gpu) {
+  std::ostringstream text;
+  switch (gpu.backend) {
+    case arael::GpuBackend::Cuda:
+      text << "cuda";
+      break;
+    case arael::GpuBackend::Hip:
+      text << "hip";
+      break;
+    case arael::GpuBackend::Metal:
+      text << "metal";
+      break;
+    case arael::GpuBackend::Cpu:
+      text << "cpu";
+      break;
+    default:
+      text << "none";
+      break;
+  }
+  text << ":" << gpu.index;
+  if (gpu.work == arael::GpuWork::Unused) {
+    text << " not used: the solve took a route that runs on the host";
+    return text.str();
+  }
+  text << " " << (gpu.name == nullptr ? "" : gpu.name) << " ("
+       << (gpu.target == nullptr ? "" : gpu.target) << "), wide "
+       << (gpu.wide == arael::GpuWide::Df32 ? "df32" : "f64") << ", "
+       << (gpu.work == arael::GpuWork::Loop ? "assembly, solves and loop"
+                                            : "solves");
+  switch (gpu.solve) {
+    case arael::GpuSolve::Factor:
+      text << ", f64 factor";
+      break;
+    case arael::GpuSolve::FactorF32:
+      text << ", f32 factor";
+      break;
+    case arael::GpuSolve::ConjugateGradients:
+      text << ", conjugate gradients";
+      break;
+    default:
+      break;
+  }
+  if (gpu.f32_system) {
+    text << ", f32 system";
+  }
+  if (gpu.work == arael::GpuWork::Solves && gpu.no_device_form != nullptr &&
+      gpu.no_device_form[0] != '\0') {
+    text << ", host assembly: " << gpu.no_device_form;
+  }
+  return text.str();
 }
 
 // The route in one line: the reduction taken and how the reduced
@@ -434,8 +661,11 @@ class AraelBundleAdjuster : public BundleAdjuster {
                       Reconstruction& reconstruction)
       : BundleAdjuster(options, config), reconstruction_(reconstruction) {
     VLOG(2) << "Creating arael bundle adjuster";
+    SendAraelLogToColmap();
 
-    THROW_CHECK(reconstruction.IsValid());
+    // In debug builds only: the check walks every keypoint and track of
+    // the whole reconstruction, longer than building a local problem.
+    DCHECK(reconstruction.IsValid());
 
     // The loss as the Ceres backend takes it: the kinds are numbered
     // alike, the weight multiplies the loss.
@@ -459,6 +689,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
     for (const point3D_t point3D_id : config_.ConstantPoints()) {
       AddPointObservationsOutsideConfig(point3D_id);
     }
+    AddPointsAndObservations();
 
     ParameterizeCameras();
     ParameterizeRigsAndFrames();
@@ -551,11 +782,14 @@ class AraelBundleAdjuster : public BundleAdjuster {
       lm_config.gather_timing = true;
     }
     // Asked after every damped attempt, as Ceres asks after every
-    // iteration.
+    // iteration: it counts the attempts that were not accepted, and asks
+    // check_if_stopped. On a GPU it reads nothing back.
+    AttemptObserver attempts;
     if (options_.check_if_stopped) {
-      lm_config.observer = &ContinueUnlessStopped;
-      lm_config.observer_user = &options_.check_if_stopped;
+      attempts.check_if_stopped = &options_.check_if_stopped;
     }
+    lm_config.observer = &ObserveAttempt;
+    lm_config.observer_user = &attempts;
 
     M::SparseOptions sparse_options = CreateSparseOptions(arael_options);
     if (sparse_options.schur == arael::SchurPolicy::Force &&
@@ -565,9 +799,32 @@ class AraelBundleAdjuster : public BundleAdjuster {
       sparse_options.schur = arael::SchurPolicy::Never;
     }
 
+    // The case of this solve (save_dir), its model saved right before the
+    // solve; empty when not saving.
+    std::string case_path;
+
     // The record and the report, on every exit; a failed solve is a
     // record line too.
     const auto finish = [&]() {
+      summary->num_factorization_failures = attempts.factorization_failures;
+      summary->num_rejected_steps = attempts.rejected_steps;
+      if (!case_path.empty()) {
+        if (attempts.factorization_failures >=
+            arael_options.save_min_failures) {
+          const std::string settings =
+              case_path.substr(0, case_path.size() - 5) + ".solve.json";
+          std::ofstream out(settings);
+          out << "{\"lm\": " << JsonLmConfig(lm_config)
+              << ", \"sparse\": " << JsonSparseOptions(sparse_options)
+              << ", \"record\": " << summary->JsonRecord() << "}\n";
+          g_cases_kept += 1;
+          LOG(INFO) << "arael: saved the case " << case_path << " ("
+                    << attempts.factorization_failures
+                    << " failed factorizations)";
+        } else {
+          std::remove(case_path.c_str());
+        }
+      }
       if (!options_.report_path.empty()) {
         AppendBundleAdjustmentRecord(options_.report_path,
                                      summary->JsonRecord());
@@ -577,6 +834,24 @@ class AraelBundleAdjuster : public BundleAdjuster {
       }
       return summary;
     };
+
+    if (!arael_options.save_dir.empty() &&
+        (arael_options.save_max_cases == 0 ||
+         g_cases_kept < arael_options.save_max_cases)) {
+      std::error_code error;
+      std::filesystem::create_directories(arael_options.save_dir, error);
+      case_path = (std::filesystem::path(arael_options.save_dir) /
+                   (options_.report_site.empty() ? std::string("solve")
+                                                 : options_.report_site))
+                      .string() +
+                  "-" + g_case_tag + "-" + std::to_string(g_case_count++) +
+                  ".json";
+      if (!problem_.save_json(case_path.c_str())) {
+        LOG(WARNING) << "arael: cannot save the case " << case_path << ": "
+                     << problem_.last_error();
+        case_path.clear();
+      }
+    }
 
     M::SolveResult result = M::SolveResult::err({});
     try {
@@ -594,6 +869,19 @@ class AraelBundleAdjuster : public BundleAdjuster {
 
     if (result.is_err()) {
       const M::SolveError& error = result.error();
+      if (error.failure.kind == arael::SolveFailureKind::SolverUnavailable) {
+        // The options ask for what this build or this GPU cannot do: an
+        // error of the configuration, as a backend that is not compiled in.
+        if (!case_path.empty()) {
+          std::remove(case_path.c_str());
+        }
+        LOG(FATAL_THROW) << "arael bundle adjustment: "
+                         << (error.message == nullptr ? "" : error.message)
+                         << " (BundleAdjustmentArael.gpu "
+                         << arael_options.gpu
+                         << "; the build's GPU runtimes are set with "
+                            "-DARAEL_GPU)";
+      }
       LOG(ERROR) << "arael bundle adjustment failed: "
                  << arael::as_str(error.status) << ": "
                  << (error.message == nullptr ? "" : error.message);
@@ -612,8 +900,36 @@ class AraelBundleAdjuster : public BundleAdjuster {
       summary->linear_solver = DescribePlan(*plan, arael_options);
     }
     summary->num_threads = lm_config.num_threads;
+    {
+      const arael::ThreadReport threads = lm_result.threads();
+      summary->sweep_threads = static_cast<int>(threads.sweeps_asked);
+      summary->linear_threads = static_cast<int>(threads.linear);
+      summary->threads_fell_back = threads.fell_back;
+      if (threads.sweeps) {
+        summary->assembly_threaded = threads.sweeps->assembly.threaded ? 1 : 0;
+        summary->cost_threaded = threads.sweeps->cost.threaded ? 1 : 0;
+      }
+    }
+    if (const arael::option<arael::GpuReport> gpu = lm_result.gpu()) {
+      summary->gpu = DescribeGpu(*gpu);
+    }
     if (lm_result.has_timing) {
       const arael::LmTiming& t = lm_result.timing;
+      if (t.gpu) {
+        summary->time_gpu_assembly = t.gpu->assembly;
+        summary->time_gpu_attempts = t.gpu->attempts;
+      }
+      if (t.setup) {
+        const arael::SetupTiming& s = *t.setup;
+        summary->time_setup = {{"blocks", s.blocks},
+                               {"structure", s.structure},
+                               {"gpu_open", s.gpu_open},
+                               {"ordering", s.ordering},
+                               {"weighing", s.weighing},
+                               {"factor", s.factor},
+                               {"gpu_plan", s.gpu_plan},
+                               {"gpu_layout", s.gpu_layout}};
+      }
       summary->has_timing = true;
       summary->time_total = t.total;
       summary->time_assembly = t.assembly;
@@ -648,6 +964,42 @@ class AraelBundleAdjuster : public BundleAdjuster {
   }
 
  private:
+  // Per point met: its index among the problem's points (kNone until it
+  // has one), its observations in the problem, and once it has an index
+  // its track's length.
+  struct PointSlot {
+    static constexpr uint32_t kNone = UINT32_MAX;
+    uint32_t index = kNone;
+    uint32_t num_observations = 0;
+    uint32_t track_length = 0;
+  };
+
+  // The slots of the points met, by point id: a vector over the ids when
+  // they are dense enough (a reconstruction numbers its points in order,
+  // and filtering leaves gaps), else a hash map.
+  class PointSlots {
+   public:
+    PointSlots(const point3D_t max_id, const size_t num_points) {
+      if (max_id < 16 * num_points + 1024) {
+        dense_.resize(max_id + 1);
+      }
+    }
+    PointSlot& operator[](const point3D_t id) {
+      return dense_.empty() ? sparse_[id] : dense_.at(id);
+    }
+    const PointSlot* Find(const point3D_t id) const {
+      if (!dense_.empty()) {
+        return id < dense_.size() ? &dense_[id] : nullptr;
+      }
+      const auto it = sparse_.find(id);
+      return it == sparse_.end() ? nullptr : &it->second;
+    }
+
+   private:
+    std::vector<PointSlot> dense_;
+    FlatHashMap<point3D_t, PointSlot> sparse_;
+  };
+
   struct CameraSlot {
     // A camera with a pose within its rig, held in `rig_cams`; else the
     // rig's reference camera, held in `cams`.
@@ -695,18 +1047,18 @@ class AraelBundleAdjuster : public BundleAdjuster {
     return cameras_.emplace(camera.camera_id, slot).first->second;
   }
 
-  uint32_t PointIndex(const point3D_t point3D_id) {
-    const auto it = point_indices_.find(point3D_id);
-    if (it != point_indices_.end()) {
-      return it->second;
+  // The point's index among the problem's points, given its slot; a
+  // point met for the first time gets the next one, and its position
+  // waits in point_pos_ for AddPointsAndObservations.
+  uint32_t PointIndex(const point3D_t point3D_id, PointSlot& slot) {
+    if (slot.index == PointSlot::kNone) {
+      const Point3D& point3D = reconstruction_.Point3D(point3D_id);
+      slot.index = static_cast<uint32_t>(point_ids_.size());
+      slot.track_length = static_cast<uint32_t>(point3D.track.Length());
+      point_ids_.push_back(point3D_id);
+      point_pos_.push_back(arael::vect3<Scalar>::from_eigen(point3D.xyz));
     }
-    const uint32_t index = static_cast<uint32_t>(point_ids_.size());
-    M::Point point = problem_.points().push();
-    point.set_pos(arael::vect3<Scalar>::from_eigen(
-        reconstruction_.Point3D(point3D_id).xyz));
-    point_ids_.push_back(point3D_id);
-    point_indices_.emplace(point3D_id, index);
-    return index;
+    return slot.index;
   }
 
   // Appends a pose holding the frame's rig_from_world, all parameters
@@ -726,23 +1078,92 @@ class AraelBundleAdjuster : public BundleAdjuster {
     return index;
   }
 
-  template <typename Obs>
-  void AddObservation(Obs obs, const Point2D& point2D) {
-    obs.set_point(problem_.points().ref_at(PointIndex(point2D.point3D_id)));
-    obs.set_px(arael::vect2<Scalar>::from_eigen(point2D.xy));
+  // The observations of the image `slot` of the pose `pose` (an image of
+  // a rig camera when `rig`), for AddPointsAndObservations to add.
+  void AddPendingImage(const bool rig,
+                       const uint32_t pose,
+                       const uint32_t slot,
+                       const std::vector<const Point2D*>& observations) {
+    PendingImage pending{rig, pose, slot, obs_point_.size(), 0};
+    for (const Point2D* point2D : observations) {
+      PointSlot& point = points_[point2D->point3D_id];
+      point.num_observations += 1;
+      obs_point_.push_back(PointIndex(point2D->point3D_id, point));
+      obs_px_.push_back(arael::vect2<Scalar>::from_eigen(point2D->xy));
+    }
+    pending.end = obs_point_.size();
+    pending_images_.push_back(pending);
   }
 
-  // Appends an image of the given camera to the pose with the
-  // observations.
-  template <typename Image, typename CamRef>
-  void FillImage(Image img,
-                 const CamRef cam_ref,
-                 const std::vector<const Point2D*>& observations) {
-    img.set_cam(cam_ref);
-    img.obs().reserve(observations.size());
-    for (const Point2D* point2D : observations) {
-      AddObservation(img.obs().push(), *point2D);
+  // The points and the observations collected so far, each collection
+  // filled in a few calls: the points with their positions, then per
+  // image (and per fixed image) its observations' points and pixels.
+  void AddPointsAndObservations() {
+    using PointRef = M::PointRef;
+    auto points = problem_.points();
+    const auto np = static_cast<uint32_t>(point_pos_.size());
+    const uint32_t first = points.push_many(np);
+    THROW_CHECK(points.set_pos(first, point_pos_.data(), np));
+    std::vector<PointRef> point_refs(np);
+    THROW_CHECK(points.get_refs(first, point_refs.data(), np));
+    std::vector<PointRef> refs;
+    const auto fill = [&](auto obs, const size_t begin, const size_t end) {
+      const auto n = static_cast<uint32_t>(end - begin);
+      refs.resize(n);
+      for (uint32_t k = 0; k < n; ++k) {
+        refs[k] = point_refs[obs_point_[begin + k]];
+      }
+      const uint32_t at = obs.push_many(n);
+      THROW_CHECK(obs.set_point(at, refs.data(), n));
+      THROW_CHECK(obs.set_px(at, obs_px_.data() + begin, n));
+    };
+    for (const PendingImage& p : pending_images_) {
+      M::Pose pose = problem_.poses()[p.pose];
+      if (p.rig) {
+        fill(pose.rig_images()[p.slot].obs(), p.begin, p.end);
+      } else {
+        fill(pose.images()[p.slot].obs(), p.begin, p.end);
+      }
     }
+    // The observations through fixed images arrive point by point:
+    // grouped by their image, in the order they arrived.
+    const size_t base = obs_point_.size();
+    const auto nf = problem_.fixed_images().size();
+    const auto nrf = problem_.rig_fixed_images().size();
+    std::vector<size_t> start(nf + nrf + 1, 0);
+    for (const PendingFixed& o : pending_fixed_) {
+      start[(o.rig ? nf : 0) + o.index + 1] += 1;
+    }
+    for (size_t k = 0; k < nf + nrf; ++k) {
+      start[k + 1] += start[k];
+    }
+    obs_point_.resize(base + pending_fixed_.size());
+    obs_px_.resize(base + pending_fixed_.size());
+    std::vector<size_t> at(start.begin(), start.end() - 1);
+    for (const PendingFixed& o : pending_fixed_) {
+      const size_t k = base + at[(o.rig ? nf : 0) + o.index]++;
+      obs_point_[k] = o.point;
+      obs_px_[k] = o.px;
+    }
+    for (uint32_t i = 0; i < nf + nrf; ++i) {
+      if (start[i + 1] == start[i]) {
+        continue;
+      }
+      if (i < nf) {
+        fill(problem_.fixed_images()[i].obs(),
+             base + start[i],
+             base + start[i + 1]);
+      } else {
+        fill(problem_.rig_fixed_images()[i - nf].obs(),
+             base + start[i],
+             base + start[i + 1]);
+      }
+    }
+    std::vector<PendingImage>().swap(pending_images_);
+    std::vector<PendingFixed>().swap(pending_fixed_);
+    std::vector<uint32_t>().swap(obs_point_);
+    std::vector<arael::vect2<Scalar>>().swap(obs_px_);
+    std::vector<arael::vect3<Scalar>>().swap(point_pos_);
   }
 
   void AddImage(const image_t image_id) {
@@ -755,10 +1176,12 @@ class AraelBundleAdjuster : public BundleAdjuster {
       if (!point2D.HasPoint3D() || config_.IsIgnoredPoint(point2D.point3D_id)) {
         continue;
       }
-      const Point3D& point3D = reconstruction_.Point3D(point2D.point3D_id);
-      THROW_CHECK_GT(point3D.track.Length(), 1);
+      // In debug builds only: a reconstruction keeps its points at two
+      // observations or more, and the check is a lookup per observation.
+      DCHECK_GT(reconstruction_.Point3D(point2D.point3D_id).track.Length(), 1);
       if (options_.min_track_length > 0 &&
-          static_cast<int>(point3D.track.Length()) <
+          static_cast<int>(
+              reconstruction_.Point3D(point2D.point3D_id).track.Length()) <
               options_.min_track_length) {
         continue;
       }
@@ -779,21 +1202,19 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
     M::Pose pose = problem_.poses()[pose_it->second];
 
-    for (const Point2D* point2D : observations) {
-      point3D_num_observations_[point2D->point3D_id] += 1;
-    }
     num_observations_ += observations.size();
     parameterized_camera_ids_.insert(image.CameraId());
     parameterized_image_ids_.insert(image_id);
 
     if (camera.rig) {
-      FillImage(pose.rig_images().push(),
-                problem_.rig_cams().ref_at(camera.index),
-                observations);
+      const uint32_t slot = pose.rig_images().size();
+      pose.rig_images().push().set_cam(
+          problem_.rig_cams().ref_at(camera.index));
+      AddPendingImage(true, pose_it->second, slot, observations);
     } else {
-      FillImage(pose.images().push(),
-                problem_.cams().ref_at(camera.index),
-                observations);
+      const uint32_t slot = pose.images().size();
+      pose.images().push().set_cam(problem_.cams().ref_at(camera.index));
+      AddPendingImage(false, pose_it->second, slot, observations);
     }
   }
 
@@ -811,8 +1232,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
       return;
     }
 
-    size_t& num_observations = point3D_num_observations_[point3D_id];
-    if (num_observations == point3D.track.Length()) {
+    PointSlot& point = points_[point3D_id];
+    if (point.num_observations == point3D.track.Length()) {
       return;
     }
 
@@ -821,19 +1242,17 @@ class AraelBundleAdjuster : public BundleAdjuster {
         continue;
       }
 
-      num_observations += 1;
+      point.num_observations += 1;
       num_observations_ += 1;
 
       const Image& image = reconstruction_.Image(track_el.image_id);
       const FixedImage& fixed = AddFixedImage(image);
       const Point2D& point2D = image.Point2D(track_el.point2D_idx);
-      if (fixed.rig) {
-        AddObservation(problem_.rig_fixed_images()[fixed.index].obs().push(),
-                       point2D);
-      } else {
-        AddObservation(problem_.fixed_images()[fixed.index].obs().push(),
-                       point2D);
-      }
+      pending_fixed_.push_back(PendingFixed{
+          fixed.rig,
+          fixed.index,
+          PointIndex(point2D.point3D_id, point),
+          arael::vect2<Scalar>::from_eigen(point2D.xy)});
 
       if (parameterized_camera_ids_.insert(image.CameraId()).second) {
         config_.SetConstantCamIntrinsics(image.CameraId());
@@ -958,20 +1377,21 @@ class AraelBundleAdjuster : public BundleAdjuster {
   }
 
   void ParameterizePoints() {
-    for (const auto& [point3D_id, num_observations] :
-         point3D_num_observations_) {
-      const Point3D& point3D = reconstruction_.Point3D(point3D_id);
-      const bool variable = options_.refine_points3D &&
-                            point3D.track.Length() == num_observations;
-      problem_.points()[point_indices_.at(point3D_id)].set_pos_optimize(
-          variable);
+    // Per point, whether its position is a parameter, set in one call.
+    const auto np = static_cast<uint32_t>(point_ids_.size());
+    std::unique_ptr<bool[]> variable(new bool[np]());
+    for (uint32_t i = 0; i < np; ++i) {
+      const PointSlot& point = points_[point_ids_[i]];
+      variable[i] = options_.refine_points3D &&
+                    point.track_length == point.num_observations;
     }
     for (const point3D_t point3D_id : config_.ConstantPoints()) {
-      const auto it = point_indices_.find(point3D_id);
-      if (it != point_indices_.end()) {
-        problem_.points()[it->second].set_pos_optimize(false);
+      const PointSlot* point = points_.Find(point3D_id);
+      if (point != nullptr && point->index != PointSlot::kNone) {
+        variable[point->index] = false;
       }
     }
+    THROW_CHECK(problem_.points().set_pos_optimize(0, variable.get(), np));
   }
 
   bool HasVariablePoint() {
@@ -1226,11 +1646,16 @@ class AraelBundleAdjuster : public BundleAdjuster {
       }
     }
 
-    for (uint32_t i = 0; i < problem_.points().size(); ++i) {
-      M::Point point = problem_.points()[i];
-      if (point.pos_optimize()) {
+    // The points' positions and flags, read in one call each.
+    const auto np = static_cast<uint32_t>(point_ids_.size());
+    std::vector<arael::vect3<Scalar>> pos(np);
+    std::unique_ptr<bool[]> variable(new bool[np]());
+    THROW_CHECK(problem_.points().get_pos(0, pos.data(), np));
+    THROW_CHECK(problem_.points().get_pos_optimize(0, variable.get(), np));
+    for (uint32_t i = 0; i < np; ++i) {
+      if (variable[i]) {
         reconstruction_.Point3D(point_ids_[i]).xyz =
-            point.pos().to_eigen().template cast<double>();
+            pos[i].to_eigen().template cast<double>();
       }
     }
   }
@@ -1242,14 +1667,36 @@ class AraelBundleAdjuster : public BundleAdjuster {
   std::unordered_map<frame_t, uint32_t> frame_poses_;
   std::unordered_map<image_t, FixedImage> fixed_images_;
   std::vector<point3D_t> point_ids_;
-  std::unordered_map<point3D_t, uint32_t> point_indices_;
-  FlatHashMap<point3D_t, size_t> point3D_num_observations_;
+  PointSlots points_{reconstruction_.MaxPoint3DId(),
+                     reconstruction_.NumPoints3D()};
 
   std::set<camera_t> parameterized_camera_ids_;
   std::set<image_t> parameterized_image_ids_;
   size_t num_observations_ = 0;
   size_t num_position_priors_ = 0;
   std::string kind_ = "bundle adjustment";
+
+  // What the construction collects before AddPointsAndObservations adds
+  // it: per image, where it is and its run of obs_point_ / obs_px_; the
+  // observations through fixed images; per point index, its position.
+  struct PendingImage {
+    bool rig = false;
+    uint32_t pose = 0;
+    uint32_t slot = 0;
+    size_t begin = 0;
+    size_t end = 0;
+  };
+  struct PendingFixed {
+    bool rig = false;
+    uint32_t index = 0;
+    uint32_t point = 0;
+    arael::vect2<Scalar> px;
+  };
+  std::vector<PendingImage> pending_images_;
+  std::vector<PendingFixed> pending_fixed_;
+  std::vector<uint32_t> obs_point_;
+  std::vector<arael::vect2<Scalar>> obs_px_;
+  std::vector<arael::vect3<Scalar>> point_pos_;
 };
 
 // The Ceres backend's pose-prior adjuster (PosePriorBundleAdjuster in
@@ -1372,12 +1819,17 @@ std::string AraelBundleAdjustmentSummary::BriefReport() const {
          << "    Residuals : " << num_residuals << "\n"
          << "   Parameters : " << num_effective_parameters << "\n"
          << "   Iterations : " << num_iterations << " ("
-         << num_accepted_iterations << " accepted)\n"
+         << num_accepted_iterations << " accepted, "
+         << num_factorization_failures << " not factorized, "
+         << num_rejected_steps << " rejected)\n"
          << "         Loss : " << loss << "\n"
          << " Initial cost : " << px(initial_cost) << " [px]\n"
          << "   Final cost : " << px(final_cost) << " [px]\n";
   if (!linear_solver.empty()) {
     report << "       Solver : " << linear_solver << "\n";
+  }
+  if (!gpu.empty()) {
+    report << "          GPU : " << gpu << "\n";
   }
   if (has_timing) {
     report << "         Time : " << time_total << " [s] (assembly "
@@ -1402,12 +1854,23 @@ std::string AraelBundleAdjustmentSummary::JsonRecord() const {
        << ", \"parameters\": " << num_effective_parameters
        << ", \"iterations\": " << num_iterations
        << ", \"accepted\": " << num_accepted_iterations
+       << ", \"factorization_failures\": " << num_factorization_failures
+       << ", \"rejected\": " << num_rejected_steps
        << ", \"initial_cost\": " << JsonNumber(initial_cost)
        << ", \"final_cost\": " << JsonNumber(final_cost)
        << ", \"termination\": " << JsonQuoted(termination_reason)
        << ", \"loss\": " << JsonQuoted(loss)
        << ", \"solver\": " << JsonQuoted(linear_solver)
        << ", \"threads\": " << num_threads
+       << ", \"thread_use\": {\"sweeps\": " << sweep_threads
+       << ", \"linear\": " << linear_threads << ", \"assembly_threaded\": "
+       << (assembly_threaded < 0 ? "null"
+                                 : (assembly_threaded ? "true" : "false"))
+       << ", \"cost_threaded\": "
+       << (cost_threaded < 0 ? "null" : (cost_threaded ? "true" : "false"))
+       << ", \"fell_back\": " << (threads_fell_back ? "true" : "false")
+       << "}"
+       << ", \"gpu\": " << JsonQuoted(gpu)
        << ", \"time\": " << JsonNumber(wall_time);
   if (has_timing) {
     line << ", \"timing\": {\"total\": " << JsonNumber(time_total)
@@ -1417,10 +1880,50 @@ std::string AraelBundleAdjustmentSummary::JsonRecord() const {
          << ", \"linear_solve\": " << JsonNumber(time_linear_solve)
          << ", \"linear_solves\": " << num_linear_solves
          << ", \"cost\": " << JsonNumber(time_cost)
-         << ", \"advance\": " << JsonNumber(time_advance) << "}";
+         << ", \"advance\": " << JsonNumber(time_advance)
+         << ", \"gpu_assembly\": " << JsonNumber(time_gpu_assembly)
+         << ", \"gpu_attempts\": " << JsonNumber(time_gpu_attempts);
+    if (!time_setup.empty()) {
+      line << ", \"setup\": {";
+      for (size_t i = 0; i < time_setup.size(); ++i) {
+        line << (i == 0 ? "" : ", ") << JsonQuoted(time_setup[i].first)
+             << ": " << JsonNumber(time_setup[i].second);
+      }
+      line << "}";
+    }
+    line << "}";
   }
   line << "}";
   return line.str();
+}
+
+const std::vector<AraelGpuDevice>& AraelAvailableGpus() {
+  static const std::vector<AraelGpuDevice> devices = [] {
+    SendAraelLogToColmap();
+    std::vector<AraelGpuDevice> devices;
+    for (const arael::GpuInfo& gpu : colmap_arael::available_gpus()) {
+      AraelGpuDevice device;
+      switch (gpu.backend) {
+        case arael::GpuBackend::Cuda:
+          device.gpu = AraelGpu::CUDA;
+          break;
+        case arael::GpuBackend::Hip:
+          device.gpu = AraelGpu::HIP;
+          break;
+        case arael::GpuBackend::Metal:
+          device.gpu = AraelGpu::METAL;
+          break;
+        default:
+          continue;
+      }
+      device.index = static_cast<int>(gpu.index);
+      device.integrated = gpu.integrated;
+      device.name = gpu.name;
+      devices.push_back(std::move(device));
+    }
+    return devices;
+  }();
+  return devices;
 }
 
 std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(

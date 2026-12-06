@@ -42,6 +42,8 @@ class Reconstruction {
   inline size_t NumRegImages() const;
   inline size_t NumImages() const;
   inline size_t NumPoints3D() const;
+  // The largest 3D point id the reconstruction has given out.
+  inline point3D_t MaxPoint3DId() const;
 
   // Get const objects.
   inline const class Rig& Rig(rig_t rig_id) const;
@@ -303,6 +305,8 @@ size_t Reconstruction::NumRegImages() const { return num_reg_images_; }
 size_t Reconstruction::NumImages() const { return images_.size(); }
 
 size_t Reconstruction::NumPoints3D() const { return points3D_.size(); }
+
+point3D_t Reconstruction::MaxPoint3DId() const { return max_point3D_id_; }
 
 const class Rig& Reconstruction::Rig(const rig_t rig_id) const {
   try {

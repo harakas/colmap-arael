@@ -143,6 +143,12 @@ struct IncrementalPipelineOptions {
   // for the defaults.
   std::shared_ptr<AraelBundleAdjustmentOptions> ba_arael;
 
+  // Whether local bundle adjustment and the structure-less registration's
+  // pose refinement run on ba_arael's GPU. Off, they run on the host and
+  // only global bundle adjustment uses the GPU: local solves are small, and
+  // a GPU's setup costs them more than it saves.
+  bool ba_local_gpu = false;
+
   // Whether to use priors on the camera positions.
   bool use_prior_position = false;
 

@@ -865,6 +865,26 @@ TEST(IncrementalPipelineOptions, AraelBlockReachesEverySolve) {
             options.ba_arael.get());
 }
 
+// arael's GPU runs global bundle adjustment; local bundle adjustment and
+// the structure-less registration's pose refinement stay on the host
+// unless ba_local_gpu is set.
+TEST(IncrementalPipelineOptions, AraelGpuRunsGlobalBundleAdjustmentOnly) {
+  IncrementalPipelineOptions options;
+  options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
+  options.ba_arael->gpu = AraelGpu::CUDA;
+  EXPECT_FALSE(options.ba_local_gpu);
+  EXPECT_EQ(options.GlobalBundleAdjustment().arael->gpu, AraelGpu::CUDA);
+  EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, AraelGpu::NONE);
+  EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, AraelGpu::NONE);
+  // the shared block itself is left as it was
+  EXPECT_EQ(options.ba_arael->gpu, AraelGpu::CUDA);
+
+  options.ba_local_gpu = true;
+  EXPECT_EQ(options.GlobalBundleAdjustment().arael->gpu, AraelGpu::CUDA);
+  EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, AraelGpu::CUDA);
+  EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, AraelGpu::CUDA);
+}
+
 TEST(IncrementalPipelineOptions, ThreadCountReachesEveryBackend) {
   IncrementalPipelineOptions options;
   options.num_threads = 3;

@@ -15,6 +15,16 @@
 namespace colmap {
 namespace {
 
+// Which bundle adjustments run on arael's GPU, once per pipeline.
+void LogBundleAdjustmentSites(const IncrementalPipelineOptions& options) {
+  if (options.ba_arael && options.ba_arael->gpu != AraelGpu::NONE) {
+    LOG(INFO) << "Global bundle adjustment runs on the GPU ("
+              << options.ba_arael->gpu << "); local bundle adjustment on "
+              << (options.ba_local_gpu ? "the GPU too" : "the host")
+              << " (Mapper.ba_local_gpu)";
+  }
+}
+
 // Default maximum number of bundle adjustment iterations for the Ceres
 // backend, used when ba_{local,global}_max_num_iterations is -1. The Caspar
 // backend has different convergence behavior and instead falls back to its
@@ -165,6 +175,11 @@ IncrementalMapper::Options IncrementalPipelineOptions::Mapper() const {
   // record.
   options.abs_pose_backend = ba_local_backend;
   options.abs_pose_arael = ba_arael;
+  if (ba_arael && !ba_local_gpu) {
+    options.abs_pose_arael =
+        std::make_shared<AraelBundleAdjustmentOptions>(*ba_arael);
+    options.abs_pose_arael->gpu = AraelGpu::NONE;
+  }
   options.ba_report_path = ba_report_path;
   return options;
 }
@@ -231,6 +246,9 @@ BundleAdjustmentOptions IncrementalPipelineOptions::LocalBundleAdjustment()
   if (options.arael) {
     if (ba_arael) {
       *options.arael = *ba_arael;
+    }
+    if (!ba_local_gpu) {
+      options.arael->gpu = AraelGpu::NONE;
     }
     if (ba_local_max_num_iterations >= 0) {
       options.arael->max_num_iterations = ba_local_max_num_iterations;
@@ -397,6 +415,7 @@ IncrementalPipeline::IncrementalPipeline(
   timer.PrintMinutes();
 
   CustomizeIncrementalPipelineOptions(*database_cache_, *options_);
+  LogBundleAdjustmentSites(*options_);
 
   RegisterCallbacks();
 }
@@ -417,6 +436,7 @@ IncrementalPipeline::IncrementalPipeline(
       CreateDatabaseCacheOptions(*options_, *reconstruction_manager_));
 
   CustomizeIncrementalPipelineOptions(*database_cache_, *options_);
+  LogBundleAdjustmentSites(*options_);
 
   RegisterCallbacks();
 }
