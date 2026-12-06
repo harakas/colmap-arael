@@ -21,6 +21,7 @@
 #include <iomanip>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -325,6 +326,9 @@ Model::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options) {
   config.num_threads = options.num_threads > 0 ? options.num_threads : 0;
   if (options.initial_lambda > 0) {
     config.initial_lambda = options.initial_lambda;
+  }
+  if (options.lambda_floor > 0) {
+    config.lambda_floor = options.lambda_floor;
   }
   if (options.rel_precision > 0) {
     config.rel_precision = options.rel_precision;
@@ -643,6 +647,50 @@ std::string DescribePlan(const arael::SchurPlan& plan,
   return text.str();
 }
 
+// The helpers of the Ceres backend's position priors
+// (bundle_adjustment_ceres.cc), which keeps them to itself.
+
+// The priors with a position, on a camera's image that is in the config.
+std::vector<PosePrior> FilterPosePriorsInConfig(
+    std::vector<PosePrior> pose_priors, const BundleAdjustmentConfig& config) {
+  pose_priors.erase(
+      std::remove_if(pose_priors.begin(),
+                     pose_priors.end(),
+                     [&](const PosePrior& pose_prior) {
+                       return !pose_prior.HasPosition() ||
+                              pose_prior.corr_data_id.sensor_id.type !=
+                                  SensorType::CAMERA ||
+                              !config.HasImage(pose_prior.corr_data_id.id);
+                     }),
+      pose_priors.end());
+  return pose_priors;
+}
+
+// Whether any frame's rig_from_world pose, rotation included, is variable.
+bool HasVariableRigFromWorldPose(const BundleAdjustmentOptions& options,
+                                 const BundleAdjustmentConfig& config,
+                                 const Reconstruction& reconstruction) {
+  return options.refine_rig_from_world &&
+         !options.constant_rig_from_world_rotation &&
+         std::any_of(config.Images().begin(),
+                     config.Images().end(),
+                     [&](const image_t image_id) {
+                       return !config.HasConstantRigFromWorldPose(
+                           reconstruction.Image(image_id).FrameId());
+                     });
+}
+
+// Returns a normalized reconstruction to metric coordinates.
+struct RestoreMetricGuard {
+  Reconstruction& reconstruction;
+  const std::optional<Sim3d>& normalized_from_metric;
+  ~RestoreMetricGuard() {
+    if (normalized_from_metric.has_value()) {
+      reconstruction.Transform(Inverse(*normalized_from_metric));
+    }
+  }
+};
+
 // The arael model of the Ceres backend's problem: one pose per frame
 // with images in the config, one fixed image (its cam_from_world as
 // data) per image outside the config that observes a point of the
@@ -658,7 +706,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
 
   AraelBundleAdjuster(const BundleAdjustmentOptions& options,
                       const BundleAdjustmentConfig& config,
-                      Reconstruction& reconstruction)
+                      Reconstruction& reconstruction,
+                      const BundleAdjustmentPriors& priors)
       : BundleAdjuster(options, config), reconstruction_(reconstruction) {
     VLOG(2) << "Creating arael bundle adjuster";
     SendAraelLogToColmap();
@@ -666,6 +715,19 @@ class AraelBundleAdjuster : public BundleAdjuster {
     // In debug builds only: the check walks every keypoint and track of
     // the whole reconstruction, longer than building a local problem.
     DCHECK(reconstruction.IsValid());
+
+    // As in the Ceres backend: with position priors in use the
+    // reconstruction is aligned to them, and centred while the model is
+    // built. The model keeps its own copy of the values, in that
+    // normalized frame; the reconstruction returns to metric coordinates.
+    const std::vector<PosePrior> active_pose_priors =
+        AlignToPosePositionPriors(priors.pose_priors);
+    if (!active_pose_priors.empty()) {
+      normalized_from_metric_ = reconstruction_.Normalize(/*fixed_scale=*/true);
+      kind_ = "pose prior bundle adjustment";
+    }
+    const RestoreMetricGuard restore_guard{reconstruction_,
+                                           normalized_from_metric_};
 
     // The loss as the Ceres backend takes it: the kinds are numbered
     // alike, the weight multiplies the loss.
@@ -691,44 +753,111 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
     AddPointsAndObservations();
 
+    AddPosePositionPriors(active_pose_priors);
+
     ParameterizeCameras();
     ParameterizeRigsAndFrames();
     ParameterizePoints();
 
-    switch (config_.FixedGauge()) {
-      case BundleAdjustmentGauge::UNSPECIFIED:
-        break;
-      case BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD:
-        FixGaugeWithTwoCamsFromWorld();
-        break;
-      case BundleAdjustmentGauge::THREE_POINTS:
-        FixGaugeWithThreePoints();
-        break;
-      default:
-        LOG(FATAL_THROW) << "Unknown BundleAdjustmentGauge";
+    // Position priors hold the gauge themselves, and a problem without
+    // observations has none to hold.
+    if (active_pose_priors.empty() && num_observations_ > 0) {
+      switch (THROW_CHECK_NOTNULL(options_.arael)->gauge) {
+        case AraelGauge::FREE:
+          break;
+        case AraelGauge::TWO_CAMS_FROM_WORLD:
+          FixGaugeWithTwoCamsFromWorld();
+          break;
+        case AraelGauge::THREE_POINTS:
+          FixGaugeWithThreePoints();
+          break;
+        default:
+          LOG(FATAL_THROW) << "Unknown AraelGauge";
+      }
     }
   }
 
-  // The images whose observations are in the problem.
-  const std::set<image_t>& ParameterizedImageIds() const {
-    return parameterized_image_ids_;
+  // Aligns the reconstruction to the position priors and returns the
+  // priors that take part, or none when the priors are off or cannot be
+  // used. As the Ceres backend's.
+  std::vector<PosePrior> AlignToPosePositionPriors(
+      std::vector<PosePrior> pose_priors) {
+    if (!options_.pose_prior.use_position) {
+      return {};
+    }
+
+    // WGS84 priors to ENU before filtering, so that the ENU origin does
+    // not depend on which images are optimized.
+    ConvertPosePriorsToENU(pose_priors);
+    pose_priors = FilterPosePriorsInConfig(std::move(pose_priors), config_);
+    SetPosePriorPositionCovariances(
+        options_.pose_prior.position_stddev,
+        options_.pose_prior.overwrite_position_covariance,
+        pose_priors);
+    if (pose_priors.size() < 3) {
+      return {};
+    }
+
+    if (!HasVariableRigFromWorldPose(options_, config_, reconstruction_)) {
+      LOG_IF(WARNING,
+             options_.refine_rig_from_world &&
+                 options_.constant_rig_from_world_rotation)
+          << "Position priors require variable rig_from_world rotations; "
+             "ignoring position priors.";
+      return {};
+    }
+
+    Sim3d metric_from_orig;
+    if (!AlignReconstructionToPosePriors(
+            reconstruction_,
+            pose_priors,
+            options_.pose_prior.position_alignment_ransac,
+            &metric_from_orig)) {
+      LOG(WARNING) << "Alignment w.r.t. prior positions failed";
+      return {};
+    }
+    reconstruction_.Transform(metric_from_orig);
+    return pose_priors;
   }
 
-  // What the solve records and reports call the problem.
-  void SetKind(std::string kind) { kind_ = std::move(kind); }
+  // The priors on the camera centres, in the normalized frame, under the
+  // position priors' loss, which is numbered and scaled as the
+  // observations'.
+  void AddPosePositionPriors(const std::vector<PosePrior>& active_pose_priors) {
+    if (active_pose_priors.empty()) {
+      return;
+    }
+    const CeresBundleAdjustmentOptions& loss =
+        *THROW_CHECK_NOTNULL(options_.ceres);
+    THROW_CHECK(
+        IsValidCeresLossFunction(loss.prior_position_loss_function_type,
+                                 loss.prior_position_loss_scale,
+                                 /*weight=*/1.0));
+    problem_.set_prior_loss(
+        static_cast<uint32_t>(loss.prior_position_loss_function_type));
+    problem_.set_prior_k2(loss.prior_position_loss_scale *
+                          loss.prior_position_loss_scale);
 
-  // The position priors' loss, numbered and scaled as the observations'.
-  void SetPositionPriorLoss(const CeresLossFunctionType type,
-                            const double scale) {
-    THROW_CHECK(IsValidCeresLossFunction(type, scale, /*weight=*/1.0));
-    problem_.set_prior_loss(static_cast<uint32_t>(type));
-    problem_.set_prior_k2(scale * scale);
+    const Eigen::Matrix3d scaled_rotation =
+        normalized_from_metric_->scale() *
+        normalized_from_metric_->rotation().toRotationMatrix();
+    for (const PosePrior& pose_prior : active_pose_priors) {
+      // The whitening of the prior in the normalized frame: the
+      // transposed lower Cholesky factor of its inverse covariance.
+      const Eigen::Matrix3d covariance = scaled_rotation *
+                                         pose_prior.position_covariance *
+                                         scaled_rotation.transpose();
+      AddPositionPrior(pose_prior.corr_data_id.id,
+                       *normalized_from_metric_ * pose_prior.position,
+                       covariance.inverse().llt().matrixL().transpose());
+    }
   }
 
-  // A prior on the camera centre of an image in ParameterizedImageIds():
-  // the residual is `sqrt_info * (position - centre)`. As in the Ceres
-  // backend, an image whose frame pose and camera-to-rig pose are both
-  // constant gets none.
+  // A prior on the camera centre of an image: the residual is
+  // `sqrt_info * (position - centre)`. As in the Ceres backend, an image
+  // whose frame pose and camera-to-rig pose are both constant gets none,
+  // and an image without observations is in the problem through its
+  // prior alone.
   void AddPositionPrior(const image_t image_id,
                         const Eigen::Vector3d& position,
                         const Eigen::Matrix3d& sqrt_info) {
@@ -742,8 +871,19 @@ class AraelBundleAdjuster : public BundleAdjuster {
     if (constant_sensor_from_rig && constant_rig_from_world) {
       return;
     }
-    const uint32_t pose_index = frame_poses_.at(image.FrameId());
-    const CameraSlot& camera = cameras_.at(image.CameraId());
+    // An image without observations has no pose and camera entity yet. Its
+    // camera's intrinsics stay constant: no residual reads them.
+    CheckSupportedCameraModel(*image.CameraPtr());
+    const CameraSlot& camera = AddCamera(image);
+    auto pose_it = frame_poses_.find(image.FrameId());
+    if (pose_it == frame_poses_.end()) {
+      pose_it = frame_poses_
+                    .emplace(image.FrameId(),
+                             AddPose(image.FramePtr()->RigFromWorld()))
+                    .first;
+    }
+    const uint32_t pose_index = pose_it->second;
+    parameterized_image_ids_.insert(image_id);
     if (camera.rig) {
       M::RigPositionPrior prior = problem_.rig_priors().push();
       prior.set_pose(problem_.poses().ref_at(pose_index));
@@ -762,9 +902,17 @@ class AraelBundleAdjuster : public BundleAdjuster {
   }
 
   std::shared_ptr<BundleAdjustmentSummary> Solve() override {
-    if (num_observations_ == 0) {
+    if (num_observations_ == 0 && num_position_priors_ == 0) {
       return std::make_shared<BundleAdjustmentSummary>();
     }
+
+    // The model is in the normalized frame: the reconstruction joins it for
+    // the solve's results and returns to metric coordinates on every exit.
+    if (normalized_from_metric_.has_value()) {
+      reconstruction_.Transform(*normalized_from_metric_);
+    }
+    const RestoreMetricGuard restore_guard{reconstruction_,
+                                           normalized_from_metric_};
 
     auto summary = std::make_shared<AraelBundleAdjustmentSummary>();
     summary->kind = kind_;
@@ -1394,15 +1542,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
     THROW_CHECK(problem_.points().set_pos_optimize(0, variable.get(), np));
   }
 
-  bool HasVariablePoint() {
-    for (auto point : problem_.points()) {
-      if (point.pos_optimize()) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   bool IsVariablePose(const frame_t frame_id) const {
     return options_.refine_rig_from_world &&
            !config_.HasConstantRigFromWorldPose(frame_id);
@@ -1438,8 +1577,31 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
   }
 
+  // Adds the problem's constant points to `fixed_gauge` and returns
+  // whether three of them span three dimensions, which holds the gauge.
+  bool ConstantPointsHoldGauge(FixedGaugeWithThreePoints* fixed_gauge) {
+    for (size_t i = 0; i < point_ids_.size(); ++i) {
+      if (!problem_.points()[i].pos_optimize() &&
+          fixed_gauge->MaybeAddFixedPoint(
+              reconstruction_.Point3D(point_ids_[i]).xyz) &&
+          fixed_gauge->num_fixed_points >= 3) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Holds the gauge with two frames: the pose of the first and one
+  // translation coordinate of the second are held constant. Frames the
+  // config holds constant count. Nothing is held where three constant
+  // points hold the gauge already; without two frames, three points hold
+  // it.
   void FixGaugeWithTwoCamsFromWorld() {
     if (!options_.refine_rig_from_world) {
+      return;
+    }
+    FixedGaugeWithThreePoints constant_points;
+    if (ConstantPointsHoldGauge(&constant_points)) {
       return;
     }
 
@@ -1485,8 +1647,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
 
     if (image1 == nullptr || image2 == nullptr) {
-      LOG(WARNING) << "Failed to fix Gauge with two cameras. "
-                      "Falling back to fixing Gauge with three points.";
+      VLOG(2) << "No two frames to fix the gauge with; fixing it with "
+                 "three points.";
       FixGaugeWithThreePoints();
       return;
     }
@@ -1500,17 +1662,14 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
   }
 
+  // Holds the gauge with three points that span three dimensions; the
+  // constant points count towards the three.
   void FixGaugeWithThreePoints() {
     FixedGaugeWithThreePoints fixed_gauge;
 
     // First check if we already fixed enough points in the problem.
-    for (size_t i = 0; i < point_ids_.size(); ++i) {
-      if (!problem_.points()[i].pos_optimize() &&
-          fixed_gauge.MaybeAddFixedPoint(
-              reconstruction_.Point3D(point_ids_[i]).xyz) &&
-          fixed_gauge.num_fixed_points >= 3) {
-        return;
-      }
+    if (ConstantPointsHoldGauge(&fixed_gauge)) {
+      return;
     }
 
     // Otherwise, fix sufficient points in the problem.
@@ -1529,6 +1688,15 @@ class AraelBundleAdjuster : public BundleAdjuster {
     LOG(WARNING)
         << "Failed to fix Gauge due to insufficient number of fixed points: "
         << fixed_gauge.num_fixed_points;
+  }
+
+  bool HasVariablePoint() {
+    for (auto point : problem_.points()) {
+      if (point.pos_optimize()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // Residuals of the images with at least one variable parameter.
@@ -1661,6 +1829,9 @@ class AraelBundleAdjuster : public BundleAdjuster {
   }
 
   Reconstruction& reconstruction_;
+  // The frame the model is in, with position priors in use; empty
+  // otherwise, when it is the reconstruction's own.
+  std::optional<Sim3d> normalized_from_metric_;
   M::Problem problem_;
 
   std::unordered_map<camera_t, CameraSlot> cameras_;
@@ -1697,109 +1868,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
   std::vector<uint32_t> obs_point_;
   std::vector<arael::vect2<Scalar>> obs_px_;
   std::vector<arael::vect3<Scalar>> point_pos_;
-};
-
-// The Ceres backend's pose-prior adjuster (PosePriorBundleAdjuster in
-// bundle_adjustment_ceres.cc) on arael: the same priors, alignment,
-// normalization and prior residuals.
-class AraelPosePriorBundleAdjuster : public BundleAdjuster {
- public:
-  AraelPosePriorBundleAdjuster(
-      const BundleAdjustmentOptions& options,
-      const PosePriorBundleAdjustmentOptions& prior_options,
-      const BundleAdjustmentConfig& config,
-      std::vector<PosePrior> pose_priors,
-      Reconstruction& reconstruction)
-      : BundleAdjuster(options, config),
-        prior_options_(prior_options),
-        pose_priors_(std::move(pose_priors)),
-        reconstruction_(reconstruction) {
-    VLOG(2) << "Creating arael pose prior bundle adjuster";
-    THROW_CHECK(prior_options_.Check());
-
-    pose_priors_.erase(
-        std::remove_if(pose_priors_.begin(),
-                       pose_priors_.end(),
-                       [this](const PosePrior& pose_prior) {
-                         return !pose_prior.HasPosition() ||
-                                pose_prior.corr_data_id.sensor_id.type !=
-                                    SensorType::CAMERA ||
-                                !config_.HasImage(pose_prior.corr_data_id.id);
-                       }),
-        pose_priors_.end());
-
-    const bool use_prior_position =
-        pose_priors_.size() >= 3 && AlignReconstruction();
-    if (use_prior_position) {
-      normalized_from_metric_ = reconstruction_.Normalize(/*fixed_scale=*/true);
-    } else {
-      config_.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
-    }
-
-    adjuster_ = std::make_unique<AraelBundleAdjuster>(
-        options_, config_, reconstruction);
-    adjuster_->SetKind("pose prior bundle adjustment");
-    if (use_prior_position) {
-      adjuster_->SetPositionPriorLoss(
-          prior_options_.ceres->prior_position_loss_function_type,
-          prior_options_.ceres->prior_position_loss_scale);
-      for (const PosePrior& pose_prior : pose_priors_) {
-        if (adjuster_->ParameterizedImageIds().count(
-                pose_prior.corr_data_id.id) > 0) {
-          adjuster_->AddPositionPrior(
-              pose_prior.corr_data_id.id,
-              normalized_from_metric_ * pose_prior.position,
-              PriorSqrtInfo(pose_prior));
-        }
-      }
-    }
-  }
-
-  std::shared_ptr<BundleAdjustmentSummary> Solve() override {
-    std::shared_ptr<BundleAdjustmentSummary> summary = adjuster_->Solve();
-    reconstruction_.Transform(Inverse(normalized_from_metric_));
-    return summary;
-  }
-
- private:
-  // The whitening of a prior in the normalized frame: the transposed
-  // lower Cholesky factor of its inverse covariance, or the fallback
-  // standard deviation's inverse when it has no covariance.
-  Eigen::Matrix3d PriorSqrtInfo(const PosePrior& pose_prior) const {
-    if (pose_prior.HasPositionCov()) {
-      const Eigen::Matrix3d scaled_rotation =
-          normalized_from_metric_.scale() *
-          normalized_from_metric_.rotation().toRotationMatrix();
-      const Eigen::Matrix3d covariance = scaled_rotation *
-                                         pose_prior.position_covariance *
-                                         scaled_rotation.transpose();
-      return covariance.inverse().llt().matrixL().transpose();
-    }
-    return Eigen::Matrix3d::Identity() /
-           (normalized_from_metric_.scale() *
-            prior_options_.prior_position_fallback_stddev);
-  }
-
-  bool AlignReconstruction() {
-    Sim3d metric_from_orig;
-    if (!AlignReconstructionToPosePriors(
-            reconstruction_,
-            pose_priors_,
-            prior_options_.alignment_ransac_options,
-            prior_options_.prior_position_fallback_stddev,
-            &metric_from_orig)) {
-      LOG(WARNING) << "Alignment w.r.t. prior positions failed";
-      return false;
-    }
-    reconstruction_.Transform(metric_from_orig);
-    return true;
-  }
-
-  PosePriorBundleAdjustmentOptions prior_options_;
-  std::vector<PosePrior> pose_priors_;
-  Reconstruction& reconstruction_;
-  Sim3d normalized_from_metric_;
-  std::unique_ptr<AraelBundleAdjuster> adjuster_;
 };
 
 }  // namespace
@@ -1929,10 +1997,12 @@ const std::vector<AraelGpuDevice>& AraelAvailableGpus() {
 std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
     const BundleAdjustmentOptions& options,
     const BundleAdjustmentConfig& config,
-    Reconstruction& reconstruction) {
+    Reconstruction& reconstruction,
+    const BundleAdjustmentPriors& priors) {
   THROW_CHECK(options.arael != nullptr);
   THROW_CHECK(options.arael->Check());
-  return std::make_unique<AraelBundleAdjuster>(options, config, reconstruction);
+  return std::make_unique<AraelBundleAdjuster>(
+      options, config, reconstruction, priors);
 }
 
 std::unique_ptr<BundleAdjuster> CreatePosePriorAraelBundleAdjuster(
@@ -1941,10 +2011,23 @@ std::unique_ptr<BundleAdjuster> CreatePosePriorAraelBundleAdjuster(
     const BundleAdjustmentConfig& config,
     std::vector<PosePrior> pose_priors,
     Reconstruction& reconstruction) {
-  THROW_CHECK(options.arael != nullptr);
-  THROW_CHECK(options.arael->Check());
-  return std::make_unique<AraelPosePriorBundleAdjuster>(
-      options, prior_options, config, std::move(pose_priors), reconstruction);
+  // The deprecated options onto the solver-agnostic ones, as
+  // CreatePosePriorCeresBundleAdjuster does.
+  THROW_CHECK(prior_options.Check());
+  BundleAdjustmentOptions merged_options = options;
+  merged_options.pose_prior.use_position = true;
+  merged_options.pose_prior.position_stddev =
+      Eigen::Vector3d::Constant(prior_options.prior_position_fallback_stddev);
+  merged_options.pose_prior.position_alignment_ransac =
+      prior_options.alignment_ransac_options;
+  THROW_CHECK_NOTNULL(merged_options.ceres)->prior_position_loss_function_type =
+      prior_options.ceres->prior_position_loss_function_type;
+  merged_options.ceres->prior_position_loss_scale =
+      prior_options.ceres->prior_position_loss_scale;
+  BundleAdjustmentPriors priors;
+  priors.pose_priors = std::move(pose_priors);
+  return CreateDefaultAraelBundleAdjuster(
+      merged_options, config, reconstruction, priors);
 }
 
 }  // namespace colmap

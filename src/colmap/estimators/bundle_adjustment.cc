@@ -391,7 +391,8 @@ std::unique_ptr<BundleAdjuster> CreateDefaultBundleAdjuster(
       return CreateDefaultCasparBundleAdjuster(options, config, reconstruction);
     case BundleAdjustmentBackend::ARAEL:
 #ifdef ARAEL_ENABLED
-      return CreateDefaultAraelBundleAdjuster(options, config, reconstruction);
+      return CreateDefaultAraelBundleAdjuster(
+          options, config, reconstruction, priors);
 #else
       LOG(FATAL_THROW)
           << "arael BA backend selected but COLMAP was built without "

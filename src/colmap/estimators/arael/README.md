@@ -7,10 +7,11 @@ sparse Cholesky factorization, and the default backend of a build with
 local and global bundle adjustments and the `bundle_adjuster` command
 on the same problem the Ceres backend solves: the 2-row reprojection
 residual under COLMAP's loss functions, every COLMAP camera model, rigs
-with their sensor-from-rig poses, COLMAP's constant-parameter and
-gauge-fixing settings, and position priors (`colmap pose_prior_mapper`,
+with their sensor-from-rig poses, COLMAP's constant-parameter
+settings, and position priors (`colmap pose_prior_mapper`,
 `--Mapper.use_prior_position`) with the Ceres backend's alignment,
-weighting and robust loss. A registration's pose refinement
+weighting and robust loss. The Ceres backend leaves the gauge free; this
+one holds it itself (`BundleAdjustmentArael.gauge`). A registration's pose refinement
 (`RefineAbsolutePose`) stays with Ceres; the structure-less
 registration's bundle adjustment follows the backend.
 
@@ -90,6 +91,8 @@ The backend's options:
 | `BundleAdjustmentArael.preset` | `WELL_CONDITIONED` | arael's damping and termination preset (`DEFAULTS`, `CONSERVATIVE`, `WELL_CONDITIONED`, `ILL_CONDITIONED`) |
 | `BundleAdjustmentArael.driver` | `NIELSEN` | the damping schedule: the gain-ratio driver, or the preset's own fixed ladder (`PRESET`) |
 | `BundleAdjustmentArael.initial_lambda` | preset's | initial damping |
+| `BundleAdjustmentArael.gauge` | `TWO_CAMS_FROM_WORLD` | how the gauge is held: one frame's pose and one translation coordinate of a second held constant, three points held constant (`THREE_POINTS`), or not at all (`FREE`, as in the Ceres backend). The mapper's local bundle adjustment uses `THREE_POINTS` in place of the default |
+| `BundleAdjustmentArael.lambda_floor` | preset's | the damping the solve never goes below. A free gauge needs one; the Ceres backend's is 1e-8 |
 | `BundleAdjustmentArael.max_num_iterations` | 100 | iteration cap; the mapper passes its own local and global caps |
 | `BundleAdjustmentArael.rel_precision` | 1e-6 | relative cost decrease below which an accepted step counts as small |
 | `BundleAdjustmentArael.min_diagonal` | 1e-6 | floor under the damping scale of a parameter without curvature |

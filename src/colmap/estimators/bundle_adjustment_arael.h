@@ -28,6 +28,16 @@ MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelBundleAdjustmentPreset,
 // same iterations.
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelDriver, 0, PRESET, NIELSEN);
 
+// How the adjuster holds the gauge, the 7-DoF similarity freedom of a
+// problem that nothing else holds in place. FREE leaves it free, as the
+// Ceres backend does; then lambda_floor regularizes it.
+// TWO_CAMS_FROM_WORLD holds one frame's pose and one translation
+// coordinate of a second constant, and falls back to THREE_POINTS without
+// two such frames. THREE_POINTS holds three points constant, unless three
+// constant points span three dimensions already.
+MAKE_ENUM_CLASS_OVERLOAD_STREAM(
+    AraelGauge, 0, FREE, TWO_CAMS_FROM_WORLD, THREE_POINTS);
+
 // Whether each LM step eliminates the points (a Schur complement)
 // before factorizing: AUTO lets arael's analysis decide, FORCE and
 // NEVER settle it.
@@ -69,6 +79,16 @@ struct AraelBundleAdjustmentOptions {
 
   // Initial LM damping; a non-positive value keeps the preset's.
   double initial_lambda = -1.0;
+
+  // How the gauge is held. The incremental mapper's local bundle
+  // adjustment uses THREE_POINTS in place of TWO_CAMS_FROM_WORLD. Position
+  // priors in use hold the gauge themselves.
+  AraelGauge gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
+
+  // The damping LM never goes below; a non-positive value keeps the
+  // preset's, which is no floor. A free gauge needs one: 1e-8 is the Ceres
+  // backend's, its max_trust_region_radius of 1e8.
+  double lambda_floor = -1.0;
 
   // Maximum number of LM iterations.
   int max_num_iterations = 100;
@@ -164,17 +184,20 @@ struct AraelGpuDevice {
 // process. arael's CPU device is not among them.
 const std::vector<AraelGpuDevice>& AraelAvailableGpus();
 
+// The arael bundle adjuster. It holds the gauge itself (see
+// AraelBundleAdjustmentOptions::gauge). As the Ceres backend's, with
+// options.pose_prior.use_position, at least three usable position priors
+// and a variable rig_from_world pose it aligns the reconstruction to the
+// priors and adds a prior on the camera centre of each of their images.
 std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
     const BundleAdjustmentOptions& options,
     const BundleAdjustmentConfig& config,
-    Reconstruction& reconstruction);
+    Reconstruction& reconstruction,
+    const BundleAdjustmentPriors& priors = {});
 
-// Bundle adjustment with position priors on arael, as the Ceres backend's
-// pose-prior adjuster: with at least three usable priors and an alignment
-// to them, the reconstruction is aligned, normalized with its scale
-// fixed, solved with a prior on the camera centre of every image whose
-// pose is a parameter, and transformed back; otherwise a plain solve
-// with the gauge fixed by two cameras.
+// Deprecated, as CreatePosePriorCeresBundleAdjuster: use
+// CreateDefaultAraelBundleAdjuster with options.pose_prior.use_position
+// and BundleAdjustmentPriors instead.
 std::unique_ptr<BundleAdjuster> CreatePosePriorAraelBundleAdjuster(
     const BundleAdjustmentOptions& options,
     const PosePriorBundleAdjustmentOptions& prior_options,

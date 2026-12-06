@@ -4,6 +4,7 @@
 
 #include "colmap/estimators/bundle_adjustment_ceres.h"
 #include "colmap/geometry/rigid3_matchers.h"
+#include "colmap/math/math.h"
 #include "colmap/math/random.h"
 #include "colmap/scene/database.h"
 #include "colmap/scene/reconstruction_matchers.h"
@@ -12,9 +13,11 @@
 #include "colmap/util/string.h"
 #include "colmap/util/testing.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -48,6 +51,16 @@ std::shared_ptr<BundleAdjustmentSummary> SolveArael(
       ->Solve();
 }
 
+// Options that leave the gauge free, as the Ceres backend has it, on that
+// backend's damping floor. The tests that follow the Ceres backend's own
+// count the parameters of that problem.
+BundleAdjustmentOptions FreeGaugeOptions() {
+  BundleAdjustmentOptions options;
+  options.arael->gauge = AraelGauge::FREE;
+  options.arael->lambda_floor = 1e-8;
+  return options;
+}
+
 void ExpectVariableCamera(const Camera& camera, const Camera& orig_camera) {
   const size_t focal_length_idx = SimpleRadialCameraModel::focal_length_idxs[0];
   const size_t extra_param_idx = SimpleRadialCameraModel::extra_params_idxs[0];
@@ -78,36 +91,12 @@ void ExpectConstantCamFromWorld(const Image& image, const Image& orig_image) {
           orig_image.CamFromWorld(), kConstantPoseVarEps, kConstantPoseVarEps));
 }
 
-void ExpectConstantCamFromWorldTranslationCoord(const Image& image,
-                                                const Image& orig_image) {
-  size_t num_constant_coords = 0;
-  for (int i = 0; i < 3; ++i) {
-    if (std::abs(image.CamFromWorld().translation()(i) -
-                 orig_image.CamFromWorld().translation()(i)) <
-        kConstantPoseVarEps) {
-      ++num_constant_coords;
-    }
-  }
-  EXPECT_EQ(num_constant_coords, 1);
-}
-
 void ExpectVariablePoint(const Point3D& point, const Point3D& orig_point) {
   EXPECT_NE(point.xyz, orig_point.xyz);
 }
 
 void ExpectConstantPoint(const Point3D& point, const Point3D& orig_point) {
   EXPECT_EQ(point.xyz, orig_point.xyz);
-}
-
-size_t NumVariablePoints(const Reconstruction& reconstruction,
-                         const Reconstruction& orig_reconstruction) {
-  size_t num_variable_points = 0;
-  for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
-    if (point3D != orig_reconstruction.Point3D(point3D_id)) {
-      ++num_variable_points;
-    }
-  }
-  return num_variable_points;
 }
 
 TEST(AraelBundleAdjuster, NominalMultiCameraRig) {
@@ -132,7 +121,6 @@ TEST(AraelBundleAdjuster, NominalMultiCameraRig) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config.AddImage(image_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   const auto summary =
       SolveArael(BundleAdjustmentOptions(), config, reconstruction);
@@ -164,21 +152,20 @@ TEST(AraelBundleAdjuster, TwoViewRig) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config.AddImage(image_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::THREE_POINTS);
 
   const auto summary =
-      SolveArael(BundleAdjustmentOptions(), config, reconstruction);
+      SolveArael(FreeGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
 
   // 100 points, 4 images, 2 residuals per point per image
   EXPECT_EQ(config.NumResiduals(reconstruction), 800);
   EXPECT_EQ(summary->num_residuals, 800);
-  // 97 x 3 point parameters (3 fixed for gauge)
+  // 100 x 3 point parameters
   // + 2 x 6 rig_from_world parameters
   // + 1 x 6 sensor_from_rig parameters
   // + 2 x 2 camera parameters
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 313);
+  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 322);
 
   ExpectVariableCamera(reconstruction.Camera(1), orig_reconstruction.Camera(1));
   ExpectVariableCamFromWorld(reconstruction.Image(1),
@@ -188,7 +175,9 @@ TEST(AraelBundleAdjuster, TwoViewRig) {
   ExpectVariableCamFromWorld(reconstruction.Image(2),
                              orig_reconstruction.Image(2));
 
-  EXPECT_EQ(NumVariablePoints(reconstruction, orig_reconstruction), 97);
+  for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
+    ExpectVariablePoint(point3D, orig_reconstruction.Point3D(point3D_id));
+  }
 }
 
 TEST(AraelBundleAdjuster, ManyViewRig) {
@@ -208,21 +197,20 @@ TEST(AraelBundleAdjuster, ManyViewRig) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config.AddImage(image_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::THREE_POINTS);
 
   const auto summary =
-      SolveArael(BundleAdjustmentOptions(), config, reconstruction);
+      SolveArael(FreeGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
 
   // 100 points, 30 images, 2 residuals per point per image
   EXPECT_EQ(config.NumResiduals(reconstruction), 6000);
   EXPECT_EQ(summary->num_residuals, 6000);
-  // 97 x 3 point parameters (3 fixed for gauge)
+  // 100 x 3 point parameters
   // + 10 x 6 rig_from_world parameters
   // + 4 x 6 sensor_from_rig parameters
   // + 6 x 2 camera parameters
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 387);
+  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 396);
 
   for (const auto& [camera_id, camera] : reconstruction.Cameras()) {
     ExpectVariableCamera(camera, orig_reconstruction.Camera(camera_id));
@@ -233,7 +221,9 @@ TEST(AraelBundleAdjuster, ManyViewRig) {
                                orig_reconstruction.Image(image_id));
   }
 
-  EXPECT_EQ(NumVariablePoints(reconstruction, orig_reconstruction), 97);
+  for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
+    ExpectVariablePoint(point3D, orig_reconstruction.Point3D(point3D_id));
+  }
 }
 
 TEST(AraelBundleAdjuster, ManyViewRigConstantSensorFromRig) {
@@ -254,19 +244,18 @@ TEST(AraelBundleAdjuster, ManyViewRigConstantSensorFromRig) {
     config.AddImage(image_id);
   }
   config.SetConstantSensorFromRigPose(reconstruction.Camera(2).SensorId());
-  config.FixGauge(BundleAdjustmentGauge::THREE_POINTS);
 
   const auto summary =
-      SolveArael(BundleAdjustmentOptions(), config, reconstruction);
+      SolveArael(FreeGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
 
   EXPECT_EQ(summary->num_residuals, 6000);
-  // 97 x 3 point parameters (3 fixed for gauge)
+  // 100 x 3 point parameters
   // + 10 x 6 rig_from_world parameters
   // + 3 x 6 sensor_from_rig parameters
   // + 6 x 2 camera parameters
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 381);
+  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 390);
 
   for (const auto& [camera_id, camera] : reconstruction.Cameras()) {
     ExpectVariableCamera(camera, orig_reconstruction.Camera(camera_id));
@@ -277,7 +266,9 @@ TEST(AraelBundleAdjuster, ManyViewRigConstantSensorFromRig) {
                                orig_reconstruction.Image(image_id));
   }
 
-  EXPECT_EQ(NumVariablePoints(reconstruction, orig_reconstruction), 97);
+  for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
+    ExpectVariablePoint(point3D, orig_reconstruction.Point3D(point3D_id));
+  }
 }
 
 TEST(AraelBundleAdjuster, ManyViewRigConstantRigFromWorld) {
@@ -299,19 +290,18 @@ TEST(AraelBundleAdjuster, ManyViewRigConstantRigFromWorld) {
   }
   const frame_t constant_frame_id = 1;
   config.SetConstantRigFromWorldPose(constant_frame_id);
-  config.FixGauge(BundleAdjustmentGauge::THREE_POINTS);
 
   const auto summary =
-      SolveArael(BundleAdjustmentOptions(), config, reconstruction);
+      SolveArael(FreeGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
 
   EXPECT_EQ(summary->num_residuals, 6000);
-  // 97 x 3 point parameters (3 fixed for gauge)
+  // 100 x 3 point parameters
   // + 9 x 6 rig_from_world parameters
   // + 4 x 6 sensor_from_rig parameters
   // + 6 x 2 camera parameters
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 381);
+  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 390);
 
   for (const auto& [camera_id, camera] : reconstruction.Cameras()) {
     ExpectVariableCamera(camera, orig_reconstruction.Camera(camera_id));
@@ -328,7 +318,9 @@ TEST(AraelBundleAdjuster, ManyViewRigConstantRigFromWorld) {
     }
   }
 
-  EXPECT_EQ(NumVariablePoints(reconstruction, orig_reconstruction), 97);
+  for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
+    ExpectVariablePoint(point3D, orig_reconstruction.Point3D(point3D_id));
+  }
 }
 
 TEST(AraelBundleAdjuster, ConstantRigFromWorldRotation) {
@@ -348,9 +340,8 @@ TEST(AraelBundleAdjuster, ConstantRigFromWorldRotation) {
   config.AddImage(1);
   config.AddImage(2);
   config.AddImage(3);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
-  BundleAdjustmentOptions options;
+  BundleAdjustmentOptions options = FreeGaugeOptions();
   options.constant_rig_from_world_rotation = true;
   const auto summary = SolveArael(options, config, reconstruction);
   ASSERT_NE(summary->termination_type,
@@ -359,31 +350,22 @@ TEST(AraelBundleAdjuster, ConstantRigFromWorldRotation) {
   // 100 points, 3 images, 2 residuals per point per image
   EXPECT_EQ(summary->num_residuals, 600);
   // 100 x 3 point parameters
-  // + 2 translation parameters (second image, one coord fixed for gauge)
-  // + 3 translation parameters (third image)
+  // + 3 x 3 translation parameters
   // + 3 x 2 camera parameters
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 311);
+  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 315);
 
+  // The rotations are constant and the translations variable in every image.
   for (const image_t image_id : reconstruction.RegImageIds()) {
     const auto& image = reconstruction.Image(image_id);
     const auto& orig_image = orig_reconstruction.Image(image_id);
     EXPECT_LE(image.CamFromWorld().rotation().angularDistance(
                   orig_image.CamFromWorld().rotation()),
               kConstantPoseVarEps);
+    EXPECT_GT((image.CamFromWorld().translation() -
+               orig_image.CamFromWorld().translation())
+                  .norm(),
+              kConstantPoseVarEps);
   }
-
-  bool has_variable_translation = false;
-  for (const image_t image_id : reconstruction.RegImageIds()) {
-    const auto& image = reconstruction.Image(image_id);
-    const auto& orig_image = orig_reconstruction.Image(image_id);
-    if ((image.CamFromWorld().translation() -
-         orig_image.CamFromWorld().translation())
-            .norm() > kConstantPoseVarEps) {
-      has_variable_translation = true;
-      break;
-    }
-  }
-  EXPECT_TRUE(has_variable_translation);
 
   for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
     ExpectVariablePoint(point3D, orig_reconstruction.Point3D(point3D_id));
@@ -473,9 +455,8 @@ TEST(AraelBundleAdjuster, ConstantFocalLength) {
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
-  BundleAdjustmentOptions options;
+  BundleAdjustmentOptions options = FreeGaugeOptions();
   options.refine_focal_length = false;
   const auto summary = SolveArael(options, config, reconstruction);
   ASSERT_NE(summary->termination_type,
@@ -484,14 +465,14 @@ TEST(AraelBundleAdjuster, ConstantFocalLength) {
   // 100 points, 2 images, 2 residuals per point per image
   EXPECT_EQ(summary->num_residuals, 400);
   // 100 x 3 point parameters
-  // + 5 rig_from_world parameters (pose of second image)
+  // + 2 x 6 rig_from_world parameters
   // + 2 camera parameters
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
+  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 314);
 
-  ExpectConstantCamFromWorld(reconstruction.Image(1),
+  ExpectVariableCamFromWorld(reconstruction.Image(1),
                              orig_reconstruction.Image(1));
-  ExpectConstantCamFromWorldTranslationCoord(reconstruction.Image(2),
-                                             orig_reconstruction.Image(2));
+  ExpectVariableCamFromWorld(reconstruction.Image(2),
+                             orig_reconstruction.Image(2));
 
   const size_t focal_length_idx = SimpleRadialCameraModel::focal_length_idxs[0];
   const size_t extra_param_idx = SimpleRadialCameraModel::extra_params_idxs[0];
@@ -525,9 +506,8 @@ TEST(AraelBundleAdjuster, ConstantExtraParam) {
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
-  BundleAdjustmentOptions options;
+  BundleAdjustmentOptions options = FreeGaugeOptions();
   options.refine_extra_params = false;
   const auto summary = SolveArael(options, config, reconstruction);
   ASSERT_NE(summary->termination_type,
@@ -535,14 +515,14 @@ TEST(AraelBundleAdjuster, ConstantExtraParam) {
 
   EXPECT_EQ(summary->num_residuals, 400);
   // 100 x 3 point parameters
-  // + 5 rig_from_world parameters (pose of second image)
+  // + 2 x 6 rig_from_world parameters
   // + 2 camera parameters
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
+  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 314);
 
-  ExpectConstantCamFromWorld(reconstruction.Image(1),
+  ExpectVariableCamFromWorld(reconstruction.Image(1),
                              orig_reconstruction.Image(1));
-  ExpectConstantCamFromWorldTranslationCoord(reconstruction.Image(2),
-                                             orig_reconstruction.Image(2));
+  ExpectVariableCamFromWorld(reconstruction.Image(2),
+                             orig_reconstruction.Image(2));
 
   const size_t focal_length_idx = SimpleRadialCameraModel::focal_length_idxs[0];
   const size_t extra_param_idx = SimpleRadialCameraModel::extra_params_idxs[0];
@@ -560,7 +540,64 @@ TEST(AraelBundleAdjuster, ConstantExtraParam) {
   }
 }
 
-TEST(AraelBundleAdjuster, FixGaugeWithThreePoints) {
+TEST(AraelBundleAdjuster, NoReferenceSensorConstantSensorFromRig) {
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 2;
+  synthetic_dataset_options.num_cameras_per_rig = 2;
+  synthetic_dataset_options.num_frames_per_rig = 1;
+  synthetic_dataset_options.num_points3D = 100;
+  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
+
+  // Delete observations from the two reference images.
+  THROW_CHECK(reconstruction.Image(1).IsRefInFrame());
+  THROW_CHECK(reconstruction.Image(3).IsRefInFrame());
+  for (const image_t ref_image_id : {1, 3}) {
+    for (point2D_t i = 0; i < reconstruction.Image(ref_image_id).NumPoints2D();
+         ++i) {
+      if (reconstruction.Image(ref_image_id).Point2D(i).HasPoint3D()) {
+        reconstruction.DeleteObservation(ref_image_id, i);
+      }
+    }
+  }
+
+  // Only add two non-reference images.
+  BundleAdjustmentOptions options = FreeGaugeOptions();
+  BundleAdjustmentConfig config;
+  config.AddImage(2);
+  config.AddImage(4);
+
+  auto ExpectValidSolve =
+      [&options, &config, &reconstruction](const int num_effective_parameters) {
+        const auto summary = SolveArael(options, config, reconstruction);
+        ASSERT_NE(summary->termination_type,
+                  BundleAdjustmentTerminationType::FAILURE);
+        EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters,
+                  num_effective_parameters);
+      };
+
+  // Without reference sensors, sensor_from_rig is held constant even when
+  // refine_sensor_from_rig is true: 100 x 3 points + 2 x 6 rig_from_world +
+  // 2 x 2 camera params = 316.
+  options.refine_rig_from_world = true;
+  options.refine_sensor_from_rig = true;
+  ExpectValidSolve(316);
+
+  options.refine_rig_from_world = false;
+  ExpectValidSolve(304);
+
+  options.refine_rig_from_world = true;
+  options.refine_sensor_from_rig = false;
+  ExpectValidSolve(316);
+
+  config.SetConstantRigFromWorldPose(1);
+  ExpectValidSolve(310);
+
+  config.SetConstantRigFromWorldPose(2);
+  ExpectValidSolve(304);
+}
+
+TEST(AraelBundleAdjuster, GaugeThreePoints) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 2;
@@ -569,25 +606,27 @@ TEST(AraelBundleAdjuster, FixGaugeWithThreePoints) {
   synthetic_dataset_options.num_points3D = 100;
   SynthesizeDataset(synthetic_dataset_options, &reconstruction);
 
+  BundleAdjustmentOptions options;
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
 
   auto ExpectValidSolve =
-      [&config, &reconstruction](const int num_effective_parameters) {
-        const auto summary =
-            SolveArael(BundleAdjustmentOptions(), config, reconstruction);
+      [&options, &config, &reconstruction](const int num_effective_parameters) {
+        const auto summary = SolveArael(options, config, reconstruction);
         ASSERT_NE(summary->termination_type,
                   BundleAdjustmentTerminationType::FAILURE);
         EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters,
                   num_effective_parameters);
       };
 
+  options.arael->gauge = AraelGauge::FREE;
   ExpectValidSolve(316);
 
-  config.FixGauge(BundleAdjustmentGauge::THREE_POINTS);
+  options.arael->gauge = AraelGauge::THREE_POINTS;
   ExpectValidSolve(307);
 
+  // Constant points count towards the three.
   config.AddConstantPoint(1);
   ExpectValidSolve(307);
 
@@ -599,31 +638,7 @@ TEST(AraelBundleAdjuster, FixGaugeWithThreePoints) {
   ExpectValidSolve(304);
 }
 
-TEST(AraelBundleAdjuster, AllPointsConstant) {
-  // The default route forces the reduction; with every point constant
-  // there is nothing to eliminate and the solve must still run.
-  Reconstruction reconstruction;
-  SyntheticDatasetOptions synthetic_dataset_options;
-  synthetic_dataset_options.num_rigs = 2;
-  synthetic_dataset_options.num_cameras_per_rig = 1;
-  synthetic_dataset_options.num_frames_per_rig = 1;
-  synthetic_dataset_options.num_points3D = 100;
-  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
-
-  BundleAdjustmentConfig config;
-  config.AddImage(1);
-  config.AddImage(2);
-
-  BundleAdjustmentOptions options;
-  ASSERT_EQ(options.arael->schur_policy, AraelSchurPolicy::FORCE);
-  options.refine_points3D = false;
-  const auto summary = SolveArael(options, config, reconstruction);
-  ASSERT_NE(summary->termination_type,
-            BundleAdjustmentTerminationType::FAILURE);
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 16);
-}
-
-TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorld) {
+TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorld) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 2;
@@ -649,14 +664,17 @@ TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorld) {
                   num_effective_parameters);
       };
 
+  options.arael->gauge = AraelGauge::FREE;
   options.refine_rig_from_world = false;
   ExpectValidSolve(320);
 
   options.refine_rig_from_world = true;
   ExpectValidSolve(332);
 
+  // The default.
+  options.arael->gauge = BundleAdjustmentOptions().arael->gauge;
+  EXPECT_EQ(options.arael->gauge, AraelGauge::TWO_CAMS_FROM_WORLD);
   options.refine_rig_from_world = false;
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
   ExpectValidSolve(320);
 
   options.refine_rig_from_world = true;
@@ -669,7 +687,7 @@ TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorld) {
   ExpectValidSolve(320);
 }
 
-TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldFixSensorFromRig) {
+TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldFixSensorFromRig) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 2;
@@ -695,6 +713,7 @@ TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldFixSensorFromRig) {
                   num_effective_parameters);
       };
 
+  options.arael->gauge = AraelGauge::FREE;
   options.refine_rig_from_world = false;
   options.refine_sensor_from_rig = false;
   ExpectValidSolve(308);
@@ -702,8 +721,8 @@ TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldFixSensorFromRig) {
   options.refine_rig_from_world = true;
   ExpectValidSolve(320);
 
+  options.arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
   options.refine_rig_from_world = false;
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
   ExpectValidSolve(308);
 
   options.refine_rig_from_world = true;
@@ -716,7 +735,7 @@ TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldFixSensorFromRig) {
   ExpectValidSolve(308);
 }
 
-TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldNoReferenceSensor) {
+TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldNoReferenceSensor) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 2;
@@ -755,18 +774,13 @@ TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldNoReferenceSensor) {
       };
 
   // refine_sensor_from_rig has no effect without reference sensors.
+  options.arael->gauge = AraelGauge::FREE;
   options.refine_rig_from_world = true;
   options.refine_sensor_from_rig = true;
   ExpectValidSolve(316);
 
+  options.arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
   options.refine_rig_from_world = false;
-  ExpectValidSolve(304);
-
-  options.refine_rig_from_world = true;
-  ExpectValidSolve(316);
-
-  options.refine_rig_from_world = false;
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
   ExpectValidSolve(304);
 
   options.refine_sensor_from_rig = false;
@@ -787,7 +801,7 @@ TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldNoReferenceSensor) {
   ExpectValidSolve(304);
 }
 
-TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldFallback) {
+TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldFallback) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 1;
@@ -800,14 +814,304 @@ TEST(AraelBundleAdjuster, FixGaugeWithTwoCamsFromWorldFallback) {
   config.AddImage(1);
   config.AddImage(2);
 
-  // Two reference cameras in different frames are needed to fix the gauge
-  // with two cameras; without them the gauge is fixed with three points.
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
+  // Two reference cameras in different frames are needed to hold the gauge
+  // with two cameras; without them three points hold it.
   const auto summary =
       SolveArael(BundleAdjustmentOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
   EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
+}
+
+// Three constant points that span three dimensions hold the gauge, and
+// the default then holds no frame on top of them.
+TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 2;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 1;
+  synthetic_dataset_options.num_points3D = 100;
+  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
+  SyntheticNoiseOptions synthetic_noise_options;
+  synthetic_noise_options.point2D_stddev = 1;
+  SynthesizeNoise(synthetic_noise_options, &reconstruction);
+  const Reconstruction orig_reconstruction = reconstruction;
+
+  BundleAdjustmentConfig config;
+  config.AddImage(1);
+  config.AddImage(2);
+
+  // Free: 316 parameters. Two frames take out 7.
+  {
+    Reconstruction solved = orig_reconstruction;
+    const auto summary = SolveArael(BundleAdjustmentOptions(), config, solved);
+    ASSERT_TRUE(summary->IsSolutionUsable());
+    EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 309);
+    ExpectConstantCamFromWorld(solved.Image(1), orig_reconstruction.Image(1));
+  }
+
+  // One constant point does not hold the gauge: 3 less for the point.
+  config.AddConstantPoint(1);
+  {
+    Reconstruction solved = orig_reconstruction;
+    const auto summary = SolveArael(BundleAdjustmentOptions(), config, solved);
+    ASSERT_TRUE(summary->IsSolutionUsable());
+    EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 306);
+  }
+
+  // Three do: 9 less for the points, and both poses stay variable.
+  config.AddConstantPoint(2);
+  config.AddConstantPoint(3);
+  {
+    Reconstruction solved = orig_reconstruction;
+    const auto summary = SolveArael(BundleAdjustmentOptions(), config, solved);
+    ASSERT_TRUE(summary->IsSolutionUsable());
+    EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
+    ExpectVariableCamFromWorld(solved.Image(1), orig_reconstruction.Image(1));
+    ExpectVariableCamFromWorld(solved.Image(2), orig_reconstruction.Image(2));
+    for (const point3D_t point3D_id : {1, 2, 3}) {
+      ExpectConstantPoint(solved.Point3D(point3D_id),
+                          orig_reconstruction.Point3D(point3D_id));
+    }
+  }
+}
+
+// The gauge does not change the optimum: a solve with the gauge free
+// reaches the cost of the default, which holds it, at another
+// representative.
+TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldGauge) {
+  Reconstruction gt_reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 1;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 10;
+  synthetic_dataset_options.num_points3D = 200;
+  SynthesizeDataset(synthetic_dataset_options, &gt_reconstruction);
+
+  Reconstruction noisy_reconstruction = gt_reconstruction;
+  SyntheticNoiseOptions synthetic_noise_options;
+  synthetic_noise_options.point2D_stddev = 0.5;
+  synthetic_noise_options.point3D_stddev = 0.1;
+  synthetic_noise_options.rig_from_world_rotation_stddev = 0.5;
+  synthetic_noise_options.rig_from_world_translation_stddev = 0.1;
+  SynthesizeNoise(synthetic_noise_options, &noisy_reconstruction);
+
+  const auto solve = [](const BundleAdjustmentOptions& options,
+                        Reconstruction& reconstruction) {
+    BundleAdjustmentConfig config;
+    for (const image_t image_id : reconstruction.RegImageIds()) {
+      config.AddImage(image_id);
+    }
+    const auto summary = SolveArael(options, config, reconstruction);
+    EXPECT_EQ(summary->termination_type,
+              BundleAdjustmentTerminationType::CONVERGENCE);
+    const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+    EXPECT_EQ(s.num_factorization_failures, 0);
+    return s;
+  };
+
+  Reconstruction fixed_reconstruction = noisy_reconstruction;
+  const AraelBundleAdjustmentSummary fixed =
+      solve(BundleAdjustmentOptions(), fixed_reconstruction);
+  Reconstruction free_reconstruction = noisy_reconstruction;
+  const AraelBundleAdjustmentSummary free =
+      solve(FreeGaugeOptions(), free_reconstruction);
+
+  // The fixed gauge takes the 7 freedoms of the similarity out.
+  EXPECT_EQ(fixed.num_effective_parameters + 7,
+            free.num_effective_parameters);
+  EXPECT_NEAR(free.final_cost, fixed.final_cost, 1e-6 * fixed.final_cost);
+  EXPECT_THAT(gt_reconstruction,
+              ReconstructionNear(fixed_reconstruction,
+                                 /*max_rotation_error_deg=*/0.1,
+                                 /*max_proj_center_error=*/0.1,
+                                 /*max_scale_error=*/std::nullopt,
+                                 /*num_obs_tolerance=*/0.0));
+  EXPECT_THAT(gt_reconstruction,
+              ReconstructionNear(free_reconstruction,
+                                 /*max_rotation_error_deg=*/0.1,
+                                 /*max_proj_center_error=*/0.1,
+                                 /*max_scale_error=*/std::nullopt,
+                                 /*num_obs_tolerance=*/0.0));
+}
+
+// A free gauge lets a solve move along the similarity freedom, and the
+// smaller the damping the further rounding carries it: two solves whose
+// starts differ by one rounding step end apart by about that step over
+// the damping. With the gauge held they stay within the tolerance of
+// COLMAP's reproducibility tests (1e-9, global_pipeline_test); with the
+// gauge free on the Ceres backend's floor they do not.
+TEST(AraelBundleAdjuster, HeldGaugeResultIsStableUnderRounding) {
+  SetPRNGSeed(42);
+  Reconstruction gt_reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 2;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 4;
+  synthetic_dataset_options.num_points3D = 100;
+  SynthesizeDataset(synthetic_dataset_options, &gt_reconstruction);
+  Reconstruction noisy_reconstruction = gt_reconstruction;
+  SyntheticNoiseOptions synthetic_noise_options;
+  synthetic_noise_options.point2D_stddev = 0.5;
+  synthetic_noise_options.point3D_stddev = 0.05;
+  synthetic_noise_options.rig_from_world_rotation_stddev = 0.2;
+  synthetic_noise_options.rig_from_world_translation_stddev = 0.02;
+  SynthesizeNoise(synthetic_noise_options, &noisy_reconstruction);
+
+  // The largest pose difference, in degrees and in projection centers,
+  // between solves from the start and from the start one rounding step
+  // away in one point coordinate.
+  struct PoseDifference {
+    double rotation_deg = 0;
+    double proj_center = 0;
+  };
+  const auto solve_twice = [&](const AraelGauge gauge,
+                               const double lambda_floor) {
+    PoseDifference difference;
+    for (int trial = 0; trial < 5; ++trial) {
+      Reconstruction results[2] = {noisy_reconstruction,
+                                   noisy_reconstruction};
+      Point3D& point3D = results[1].Point3D(1 + trial);
+      point3D.xyz(trial % 3) = std::nextafter(
+          point3D.xyz(trial % 3), std::numeric_limits<double>::max());
+      for (Reconstruction& reconstruction : results) {
+        BundleAdjustmentConfig config;
+        for (const image_t image_id : reconstruction.RegImageIds()) {
+          config.AddImage(image_id);
+        }
+        BundleAdjustmentOptions options;
+        options.print_summary = false;
+        options.ceres->loss_function_type = CeresLossFunctionType::HUBER;
+        // One thread: the two solves round the same way.
+        options.arael->num_threads = 1;
+        options.arael->gauge = gauge;
+        options.arael->lambda_floor = lambda_floor;
+        const auto summary = SolveArael(options, config, reconstruction);
+        EXPECT_TRUE(summary->IsSolutionUsable());
+      }
+      for (const frame_t frame_id : results[0].RegFrameIds()) {
+        const Rigid3d& a = results[0].Frame(frame_id).RigFromWorld();
+        const Rigid3d& b = results[1].Frame(frame_id).RigFromWorld();
+        difference.rotation_deg =
+            std::max(difference.rotation_deg,
+                     RadToDeg(a.rotation().angularDistance(b.rotation())));
+        difference.proj_center =
+            std::max(difference.proj_center,
+                     (a.TgtOriginInSrc() - b.TgtOriginInSrc()).norm());
+      }
+    }
+    return difference;
+  };
+
+  const BundleAdjustmentOptions defaults;
+  EXPECT_EQ(defaults.arael->gauge, AraelGauge::TWO_CAMS_FROM_WORLD);
+  for (const AraelGauge gauge :
+       {AraelGauge::TWO_CAMS_FROM_WORLD, AraelGauge::THREE_POINTS}) {
+    SCOPED_TRACE(gauge);
+    const PoseDifference held =
+        solve_twice(gauge, defaults.arael->lambda_floor);
+    EXPECT_LT(held.rotation_deg, 1e-9);
+    EXPECT_LT(held.proj_center, 1e-9);
+  }
+
+  const PoseDifference free =
+      solve_twice(AraelGauge::FREE, /*lambda_floor=*/1e-8);
+  EXPECT_GT(free.rotation_deg, 1e-9);
+}
+
+// The Ceres backend's ill-conditioned free-gauge problem: cameras on a
+// narrow baseline, rotations held, translations and points free. With
+// the gauge held, and with it free on the Ceres backend's damping floor,
+// every damped system factorizes and the solve is usable.
+TEST(AraelBundleAdjuster, NarrowBaselineStepsStayValid) {
+  SetPRNGSeed(42);
+  Reconstruction gt_reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 1;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 4;
+  synthetic_dataset_options.num_points3D = 100;
+  SynthesizeDataset(synthetic_dataset_options, &gt_reconstruction);
+
+  // Place cameras along a narrow baseline at distance 5 from the point cloud
+  // (b / Z ~ 4e-4) and reproject exact 2D observations.
+  constexpr double kBaseline = 2e-3;
+  for (const frame_t frame_id : gt_reconstruction.RegFrameIds()) {
+    const double x = kBaseline * (static_cast<int>(frame_id) - 2);
+    const Eigen::Vector3d proj_center(x, 0.0, -5.0);
+    gt_reconstruction.Frame(frame_id).SetRigFromWorld(
+        Rigid3d(Eigen::Quaterniond::Identity(), -proj_center));
+  }
+  for (const image_t image_id : gt_reconstruction.RegImageIds()) {
+    Image& image = gt_reconstruction.Image(image_id);
+    const Camera& camera = *image.CameraPtr();
+    for (Point2D& point2D : image.Points2D()) {
+      if (point2D.HasPoint3D()) {
+        point2D.xy = *camera.ImgFromCam(
+            image.CamFromWorld() *
+            gt_reconstruction.Point3D(point2D.point3D_id).xyz);
+      }
+    }
+  }
+
+  // Perturb camera orientations with a slight inward vergence bias and keep
+  // rotations fixed to exercise an ill-conditioned free-gauge translation and
+  // point update.
+  Reconstruction noisy_reconstruction = gt_reconstruction;
+  for (const frame_t frame_id : noisy_reconstruction.RegFrameIds()) {
+    const double x = kBaseline * (static_cast<int>(frame_id) - 2);
+    const double yaw = -0.195 * x;
+    Rigid3d& rig_from_world =
+        noisy_reconstruction.Frame(frame_id).RigFromWorld();
+    rig_from_world.rotation() =
+        Eigen::Quaterniond(Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitY())) *
+        rig_from_world.rotation();
+  }
+
+  BundleAdjustmentConfig config;
+  for (const image_t image_id : noisy_reconstruction.RegImageIds()) {
+    config.AddImage(image_id);
+  }
+
+  for (const bool free_gauge : {false, true}) {
+    SCOPED_TRACE(free_gauge ? "gauge free" : "gauge held");
+    Reconstruction reconstruction = noisy_reconstruction;
+    BundleAdjustmentOptions options =
+        free_gauge ? FreeGaugeOptions() : BundleAdjustmentOptions();
+    options.refine_focal_length = false;
+    options.refine_extra_params = false;
+    options.constant_rig_from_world_rotation = true;
+    options.ceres->loss_function_type = CeresLossFunctionType::HUBER;
+    options.arael->max_num_iterations = 50;
+    const auto summary = SolveArael(options, config, reconstruction);
+    EXPECT_TRUE(summary->IsSolutionUsable());
+    EXPECT_EQ(GetAraelSummary(summary.get()).num_factorization_failures, 0);
+  }
+}
+
+TEST(AraelBundleAdjuster, AllPointsConstant) {
+  // The default route forces the reduction; with every point constant
+  // there is nothing to eliminate and the solve must still run.
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 2;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 1;
+  synthetic_dataset_options.num_points3D = 100;
+  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
+
+  BundleAdjustmentConfig config;
+  config.AddImage(1);
+  config.AddImage(2);
+
+  BundleAdjustmentOptions options;
+  ASSERT_EQ(options.arael->schur_policy, AraelSchurPolicy::FORCE);
+  options.refine_points3D = false;
+  const auto summary = SolveArael(options, config, reconstruction);
+  ASSERT_NE(summary->termination_type,
+            BundleAdjustmentTerminationType::FAILURE);
+  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 16);
 }
 
 // A constant parameter keeps the reconstruction's value exactly: the
@@ -895,7 +1199,6 @@ TEST(AraelBundleAdjuster, SolveRecord) {
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.report_path = (CreateTestDir() / "ba_report.jsonl").string();
@@ -956,7 +1259,6 @@ TEST(AraelBundleAdjuster, Drivers) {
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   EXPECT_EQ(BundleAdjustmentOptions().arael->driver, AraelDriver::NIELSEN);
   for (const AraelDriver driver : {AraelDriver::NIELSEN, AraelDriver::PRESET}) {
@@ -1065,8 +1367,13 @@ class AraelWarnings : public google::LogSink {
             const char* message,
             size_t message_len) override {
     const std::string text(message, message_len);
-    if (severity == google::GLOG_WARNING && text.rfind("arael: ", 0) == 0) {
+    if (severity != google::GLOG_WARNING) {
+      return;
+    }
+    if (text.rfind("arael: ", 0) == 0) {
       warnings_.push_back(text);
+    } else {
+      other_warnings_.push_back(text);
     }
   }
 
@@ -1079,8 +1386,12 @@ class AraelWarnings : public google::LogSink {
     return false;
   }
 
+  // The warnings of COLMAP's own code, the adjuster's among them.
+  const std::vector<std::string>& Others() const { return other_warnings_; }
+
  private:
   std::vector<std::string> warnings_;
+  std::vector<std::string> other_warnings_;
 };
 
 // arael's messages go to COLMAP's log, so a setting a route ignores is a
@@ -1094,6 +1405,31 @@ TEST(AraelBundleAdjuster, WarningsReachTheLog) {
   AraelWarnings warnings;
   SolveArael(options, config, reconstruction);
   EXPECT_TRUE(warnings.Has("mixed precision is ignored"));
+}
+
+// A problem without observations has no gauge to hold: the adjuster of an
+// empty config is built and solved without a warning.
+TEST(AraelBundleAdjuster, EmptyProblemHasNoGaugeToHold) {
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 2;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 1;
+  synthetic_dataset_options.num_points3D = 100;
+  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
+
+  for (const AraelGauge gauge :
+       {AraelGauge::TWO_CAMS_FROM_WORLD, AraelGauge::THREE_POINTS}) {
+    SCOPED_TRACE(gauge);
+    BundleAdjustmentOptions options;
+    options.arael->gauge = gauge;
+    AraelWarnings warnings;
+    const auto summary =
+        SolveArael(options, BundleAdjustmentConfig(), reconstruction);
+    EXPECT_EQ(summary->num_residuals, 0);
+    EXPECT_TRUE(warnings.Others().empty())
+        << (warnings.Others().empty() ? "" : warnings.Others().front());
+  }
 }
 
 // A solve on `gpu`, or nothing when this build lacks that GPU's runtime
@@ -1278,7 +1614,6 @@ Reconstruction CancellationReconstruction(BundleAdjustmentConfig* config) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config->AddImage(image_id);
   }
-  config->FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
   return reconstruction;
 }
 
@@ -1345,7 +1680,6 @@ TEST(AraelBundleAdjuster, BriefReport) {
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.print_summary = true;
@@ -1390,7 +1724,8 @@ struct OptimumCase {
   int num_frames_per_rig = 1;
   CameraModelId camera_model_id = SimpleRadialCameraModel::model_id;
   std::vector<double> camera_params;
-  BundleAdjustmentGauge gauge = BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD;
+  // Whether three points are held constant.
+  bool three_constant_points = false;
   CeresLossFunctionType loss = CeresLossFunctionType::TRIVIAL;
   // Scales the pose and point noise. A robust loss makes the cost
   // non-convex, so those cases start closer to the optimum for both
@@ -1416,7 +1751,7 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                    4,
                    SimpleRadialCameraModel::model_id,
                    {},
-                   BundleAdjustmentGauge::THREE_POINTS,
+                   /*three_constant_points=*/true,
                    CeresLossFunctionType::SOFT_L1,
                    0.1});
   cases.push_back({"pinhole/rig/cauchy",
@@ -1425,8 +1760,17 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                    4,
                    PinholeCameraModel::model_id,
                    {1000, 1000, 512, 384},
-                   BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD,
+                   /*three_constant_points=*/false,
                    CeresLossFunctionType::CAUCHY,
+                   0.1});
+  cases.push_back({"simple_radial/huber",
+                   1,
+                   1,
+                   4,
+                   SimpleRadialCameraModel::model_id,
+                   {},
+                   /*three_constant_points=*/false,
+                   CeresLossFunctionType::HUBER,
                    0.1});
   cases.push_back({"simple_radial/local",
                    1,
@@ -1434,7 +1778,7 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                    6,
                    SimpleRadialCameraModel::model_id,
                    {},
-                   BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD,
+                   /*three_constant_points=*/false,
                    CeresLossFunctionType::TRIVIAL,
                    1.0,
                    2});
@@ -1444,7 +1788,7 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                    4,
                    SimpleRadialCameraModel::model_id,
                    {},
-                   BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD,
+                   /*three_constant_points=*/false,
                    CeresLossFunctionType::TRIVIAL,
                    1.0,
                    4});
@@ -1481,7 +1825,7 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                    4,
                    OpenCVCameraModel::model_id,
                    {1000, 1000, 512, 384, -0.1, 0.02, 0.001, -0.002},
-                   BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD,
+                   /*three_constant_points=*/false,
                    CeresLossFunctionType::TRIVIAL,
                    1.0,
                    4});
@@ -1506,7 +1850,7 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                     -0.05,
                     0.01,
                     0.002},
-                   BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD,
+                   /*three_constant_points=*/false,
                    CeresLossFunctionType::TRIVIAL,
                    1.0,
                    0,
@@ -1589,7 +1933,7 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                    4,
                    FOVCameraModel::model_id,
                    {1000, 1010, 512, 384, 0.005},
-                   BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD,
+                   /*three_constant_points=*/false,
                    CeresLossFunctionType::TRIVIAL,
                    1.0,
                    0,
@@ -1629,7 +1973,7 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                    4,
                    EUCMCameraModel::model_id,
                    {600, 610, 512, 384, 0.6, 1.1},
-                   BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD,
+                   /*three_constant_points=*/false,
                    CeresLossFunctionType::TRIVIAL,
                    1.0,
                    0,
@@ -1677,6 +2021,23 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
     for (size_t i = 0; i < num_config_images; ++i) {
       config.AddImage(reg_image_ids[i]);
     }
+    // A free gauge has no single optimum to compare. Constant parameters
+    // hold it, the same for both backends (arael's own fix is off below):
+    // three points, or the first frame's pose and one of its points.
+    if (c.three_constant_points) {
+      for (const point3D_t point3D_id : {1, 2, 3}) {
+        config.AddConstantPoint(point3D_id);
+      }
+    } else {
+      const Image& first_image = reconstruction.Image(reg_image_ids[0]);
+      config.SetConstantRigFromWorldPose(first_image.FrameId());
+      for (const Point2D& point2D : first_image.Points2D()) {
+        if (point2D.HasPoint3D()) {
+          config.AddConstantPoint(point2D.point3D_id);
+          break;
+        }
+      }
+    }
     if (c.num_config_images > 0) {
       for (const image_t image_id : config.Images()) {
         for (const Point2D& point2D :
@@ -1685,14 +2046,6 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
             config.AddVariablePoint(point2D.point3D_id);
           }
         }
-      }
-    }
-    config.FixGauge(c.gauge);
-    if (c.gauge == BundleAdjustmentGauge::THREE_POINTS) {
-      // Each backend picks its own three points to fix, and fixing three
-      // noisy points over-constrains the problem; pin the same three.
-      for (const point3D_t point3D_id : {1, 2, 3}) {
-        config.AddConstantPoint(point3D_id);
       }
     }
 
@@ -1706,6 +2059,10 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
     options.ceres->solver_options.parameter_tolerance = 1e-12;
     options.arael->max_num_iterations = 500;
     options.arael->rel_precision = 1e-12;
+    // With the gauge held by the config neither backend needs its own
+    // hold: Ceres's damping floor slows the last digits of a flat valley.
+    options.ceres->solver_options.max_trust_region_radius = 1e16;
+    options.arael->gauge = AraelGauge::FREE;
     options.refine_extra_params = c.refine_extra_params;
 
     Reconstruction ceres_reconstruction = reconstruction;
@@ -1749,6 +2106,59 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
                                    /*max_proj_center_error=*/1e-2,
                                    /*max_scale_error=*/std::nullopt,
                                    /*num_obs_tolerance=*/0.0));
+  }
+}
+
+// arael's cost equals the Ceres backend's under every loss function
+// COLMAP has, at a scale where the loss bends the noisy problem's
+// residuals, with and without a weight.
+TEST(AraelBundleAdjuster, LossesMatchCeres) {
+  SetPRNGSeed();
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 1;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 4;
+  synthetic_dataset_options.num_points3D = 100;
+  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
+  SyntheticNoiseOptions synthetic_noise_options;
+  synthetic_noise_options.point2D_stddev = 2.0;
+  synthetic_noise_options.point3D_stddev = 0.01;
+  SynthesizeNoise(synthetic_noise_options, &reconstruction);
+
+  BundleAdjustmentConfig config;
+  for (const image_t image_id : reconstruction.RegImageIds()) {
+    config.AddImage(image_id);
+  }
+
+  BundleAdjustmentOptions trivial;
+  trivial.print_summary = false;
+  const double trivial_cost = CeresCost(trivial, config, reconstruction);
+
+  for (const CeresLossFunctionType loss : CeresLossFunctionTypeValues()) {
+    for (const double weight : {1.0, 0.25}) {
+      std::ostringstream name;
+      name << loss << ", weight " << weight;
+      SCOPED_TRACE(name.str());
+      BundleAdjustmentOptions options;
+      options.print_summary = false;
+      options.ceres->loss_function_type = loss;
+      options.ceres->loss_function_scale = 1.5;
+      options.ceres->loss_function_weight = weight;
+      options.arael->max_num_iterations = 1;
+      const double ceres_cost = CeresCost(options, config, reconstruction);
+      ASSERT_TRUE(std::isfinite(ceres_cost));
+      if (loss != CeresLossFunctionType::TRIVIAL) {
+        // the loss is at work on this problem
+        EXPECT_LT(ceres_cost, 0.9 * weight * trivial_cost);
+      }
+
+      Reconstruction arael_reconstruction = reconstruction;
+      const auto summary = SolveArael(options, config, arael_reconstruction);
+      EXPECT_NEAR(GetAraelSummary(summary.get()).initial_cost,
+                  ceres_cost,
+                  1e-9 * ceres_cost);
+    }
   }
 }
 
@@ -1948,8 +2358,7 @@ TEST(AraelBundleAdjuster, ResidualsMatchCeres) {
     for (const image_t image_id : reconstruction.RegImageIds()) {
       config.AddImage(image_id);
     }
-    config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
-
+  
     BundleAdjustmentOptions options;
     options.print_summary = false;
     options.arael->max_num_iterations = 1;
@@ -2061,31 +2470,35 @@ std::vector<PriorCase> PriorCases() {
   // Constant frame poses: the rig cameras' priors move only their rig
   // poses.
   cases.push_back({"rig/constant_frames", 3, 0.1, 0, 1, 2});
-  // Fewer than three priors: no alignment, the two-cameras gauge.
+  // Fewer than three priors: no alignment and no prior residuals.
   cases.push_back({"two_priors", 1, 0.1, 0, 4});
   return cases;
 }
 
-// arael's pose-prior adjuster starts from the Ceres one's cost: the same
-// alignment, normalization, prior residuals and weights.
+// arael's adjuster starts a solve with position priors from the Ceres
+// one's cost: the same alignment, normalization, prior residuals and
+// weights.
 TEST(AraelBundleAdjuster, PosePriorResidualsMatchCeres) {
   for (const PriorCase& c : PriorCases()) {
     SCOPED_TRACE(c.name);
     PriorProblem problem = MakePriorProblem(c);
 
+    // The Ceres backend's cost at the start: its problem is in the
+    // normalized frame only during a solve, so a solve of no iterations
+    // reports it.
     Reconstruction ceres_reconstruction = problem.reconstruction;
-    const auto ceres_adjuster =
-        CreatePosePriorCeresBundleAdjuster(problem.options,
+    BundleAdjustmentOptions ceres_options = problem.options;
+    ceres_options.ceres->solver_options.max_num_iterations = 0;
+    const auto ceres_summary =
+        CreatePosePriorCeresBundleAdjuster(ceres_options,
                                            problem.prior_options,
                                            problem.config,
                                            problem.pose_priors,
-                                           ceres_reconstruction);
-    double ceres_cost = 0.0;
-    ceres_adjuster->Problem()->Evaluate(ceres::Problem::EvaluateOptions(),
-                                        &ceres_cost,
-                                        nullptr,
-                                        nullptr,
-                                        nullptr);
+                                           ceres_reconstruction)
+            ->Solve();
+    const double ceres_cost =
+        dynamic_cast<const CeresBundleAdjustmentSummary&>(*ceres_summary)
+            .ceres_summary.initial_cost;
 
     BundleAdjustmentOptions options = problem.options;
     options.backend = BundleAdjustmentBackend::ARAEL;
@@ -2101,9 +2514,100 @@ TEST(AraelBundleAdjuster, PosePriorResidualsMatchCeres) {
     EXPECT_NEAR(GetAraelSummary(summary.get()).initial_cost,
                 ceres_cost,
                 1e-9 * ceres_cost);
+    // The solve is a pose-prior one when its priors took part.
     EXPECT_EQ(GetAraelSummary(summary.get()).kind,
-              "pose prior bundle adjustment");
+              problem.pose_priors.size() >= 3 ? "pose prior bundle adjustment"
+                                              : "bundle adjustment");
   }
+}
+
+// A prior on a camera without observations keeps that camera in the
+// problem, as in the Ceres backend: the priors are on the non-reference
+// camera alone, whose images have lost their observations.
+TEST(AraelBundleAdjuster, PosePriorOnRigCameraWithoutVisualObservations) {
+  SetPRNGSeed();
+  Reconstruction gt_reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 1;
+  synthetic_dataset_options.num_cameras_per_rig = 2;
+  synthetic_dataset_options.num_frames_per_rig = 5;
+  synthetic_dataset_options.num_points3D = 60;
+  synthetic_dataset_options.prior_position = true;
+  auto database = Database::Open(CreateTestDir() / "database.db");
+  SynthesizeDataset(
+      synthetic_dataset_options, &gt_reconstruction, database.get());
+  BundleAdjustmentConfig config;
+  for (const image_t image_id : gt_reconstruction.RegImageIds()) {
+    config.AddImage(image_id);
+  }
+
+  FlatHashSet<image_t> non_ref_image_ids;
+  for (const image_t image_id : gt_reconstruction.RegImageIds()) {
+    Image& image = gt_reconstruction.Image(image_id);
+    if (!image.IsRefInFrame()) {
+      non_ref_image_ids.insert(image_id);
+      for (point2D_t j = 0; j < image.NumPoints2D(); ++j) {
+        if (image.Point2D(j).HasPoint3D()) {
+          gt_reconstruction.DeleteObservation(image_id, j);
+        }
+      }
+    }
+  }
+  ASSERT_EQ(non_ref_image_ids.size(), 5);
+  Reconstruction reconstruction = gt_reconstruction;
+  SyntheticNoiseOptions noise_options;
+  noise_options.point3D_stddev = 0.01;
+  noise_options.rig_from_world_rotation_stddev = 0.1;
+  noise_options.rig_from_world_translation_stddev = 0.005;
+  SynthesizeNoise(noise_options, &reconstruction);
+
+  BundleAdjustmentPriors priors;
+  for (PosePrior& prior : database->ReadAllPosePriors()) {
+    if (non_ref_image_ids.count(prior.corr_data_id.id) > 0) {
+      prior.position_covariance = 1e-4 * Eigen::Matrix3d::Identity();
+      priors.pose_priors.push_back(prior);
+    }
+  }
+  ASSERT_EQ(priors.pose_priors.size(), 5);
+
+  reconstruction.Transform(Sim3d(
+      2.5,
+      Eigen::Quaterniond(Eigen::AngleAxisd(0.3, Eigen::Vector3d::UnitZ())),
+      Eigen::Vector3d(10.0, -5.0, 2.0)));
+
+  BundleAdjustmentOptions options;
+  options.print_summary = false;
+  options.refine_sensor_from_rig = false;
+  options.pose_prior.use_position = true;
+  options.pose_prior.position_alignment_ransac.random_seed = 0;
+
+  // The Ceres backend's cost at the start, from a solve of no iterations.
+  Reconstruction ceres_reconstruction = reconstruction;
+  BundleAdjustmentOptions ceres_options = options;
+  ceres_options.ceres->solver_options.max_num_iterations = 0;
+  const auto ceres_summary =
+      CreateDefaultCeresBundleAdjuster(
+          ceres_options, config, ceres_reconstruction, priors)
+          ->Solve();
+  const double ceres_cost =
+      dynamic_cast<const CeresBundleAdjustmentSummary&>(*ceres_summary)
+          .ceres_summary.initial_cost;
+
+  options.backend = BundleAdjustmentBackend::ARAEL;
+  const auto summary =
+      CreateDefaultAraelBundleAdjuster(options, config, reconstruction, priors)
+          ->Solve();
+  const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+  ASSERT_TRUE(summary->IsSolutionUsable());
+  EXPECT_EQ(s.kind, "pose prior bundle adjustment");
+  EXPECT_NEAR(s.initial_cost, ceres_cost, 1e-9 * ceres_cost);
+  EXPECT_THAT(gt_reconstruction,
+              ReconstructionNear(reconstruction,
+                                 /*max_rotation_error_deg=*/0.05,
+                                 /*max_proj_center_error=*/0.05,
+                                 /*max_scale_error=*/std::nullopt,
+                                 /*num_obs_tolerance=*/0.02,
+                                 /*align=*/false));
 }
 
 // Both backends' pose-prior adjusters reach the same optimum.
@@ -2192,7 +2696,6 @@ TEST(AraelBundleAdjuster, PointBehindCamera) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config.AddImage(image_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   // Move five points behind the first camera of their track, at two
   // percent of their depth.
@@ -2264,7 +2767,6 @@ TEST(AraelBundleAdjuster, PointWithoutActiveObservations) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config.AddImage(image_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   {
     Reconstruction copy = reconstruction;
