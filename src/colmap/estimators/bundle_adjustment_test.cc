@@ -353,6 +353,14 @@ TEST(BundleAdjustmentSummary, BriefReport) {
   EXPECT_NE(report.find("42"), std::string::npos);
 }
 
+TEST(JsonQuoted, EscapesQuotesBackslashesAndControlCharacters) {
+  EXPECT_EQ(JsonQuoted("plain"), "\"plain\"");
+  EXPECT_EQ(JsonQuoted("a \"b\" \\ c"), "\"a \\\"b\\\" \\\\ c\"");
+  // a multi-line message, such as a GPU compiler's log, stays one line
+  EXPECT_EQ(JsonQuoted("one\ntwo\r\tthree"), "\"one\\ntwo\\r\\tthree\"");
+  EXPECT_EQ(JsonQuoted(std::string("\x01", 1)), "\"\\u0001\"");
+}
+
 TEST(JsonNumber, FiniteAtFullPrecisionNonFiniteAsNull) {
   EXPECT_EQ(JsonNumber(1.5), "1.5");
   EXPECT_EQ(JsonNumber(-2), "-2");
