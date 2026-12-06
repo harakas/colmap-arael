@@ -2,6 +2,8 @@
 
 #include "colmap/sfm/global_mapper.h"
 
+#include "colmap/estimators/bundle_adjustment_arael.h"
+#include "colmap/estimators/bundle_adjustment_ceres.h"
 #include "colmap/scene/database_cache.h"
 #include "colmap/scene/database_sqlite.h"
 #include "colmap/scene/reconstruction_matchers.h"
@@ -210,6 +212,20 @@ TEST(GlobalMapperOptions, RefineSensorFromRigPropagatesToSubOptions) {
   EXPECT_FALSE(options.RotationAveraging().refine_sensor_from_rig);
   EXPECT_FALSE(options.GlobalPositioning().refine_sensor_from_rig);
   EXPECT_FALSE(options.BundleAdjustment().refine_sensor_from_rig);
+}
+
+// The mapper's thread count reaches the bundle adjustment of both the
+// Ceres and the arael backend.
+TEST(GlobalMapperOptions, NumThreadsPropagatesToBundleAdjustment) {
+  GlobalMapperOptions options;
+  options.num_threads = 3;
+  const BundleAdjustmentOptions ba_options = options.BundleAdjustment();
+  ASSERT_NE(ba_options.ceres, nullptr);
+  EXPECT_EQ(ba_options.ceres->solver_options.num_threads, 3);
+  ASSERT_NE(ba_options.arael, nullptr);
+  EXPECT_EQ(ba_options.arael->num_threads, 3);
+  // The mapper's own options keep their defaults.
+  EXPECT_EQ(options.bundle_adjustment.arael->num_threads, -1);
 }
 
 }  // namespace
