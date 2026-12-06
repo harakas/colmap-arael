@@ -22,11 +22,12 @@ dependencies = [
 
 [[package]]
 name = "arael"
-version = "0.9.3"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f191976fecbdf91338dd2ebd43212e2d0af5b2a1221b2c8114009bea359d985"
+checksum = "ab107fc54d3b37872d87d5515715b7aa6b230f72b0f8f8695fe7fdf4d3fdc61f"
 dependencies = [
  "arael-faer",
+ "arael-gpu",
  "arael-macros",
  "arael-sym",
  "faer",
@@ -38,14 +39,15 @@ dependencies = [
  "rand_distr",
  "rayon",
  "serde",
+ "serde_json",
  "web-time",
 ]
 
 [[package]]
 name = "arael-faer"
-version = "0.9.3"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea533c290c55a13e165f805b3d966554917ab98b03845e918b047cbd19b3629a"
+checksum = "b6c7b269986f184366c79700d0ca268c3a83b8dd706cd2e508d91c728f2e71ba"
 dependencies = [
  "faer",
  "nano-gemm",
@@ -53,10 +55,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "arael-macros"
-version = "0.9.3"
+name = "arael-gpu"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "742ebcb5f9c3811d47cbddebca2eb7a46277b9a49800cdff12ed40b139aa446e"
+checksum = "5c0345472ef2798ee39039a547052882f83def7ac2d4911ea597337f41ce7446"
+dependencies = [
+ "arael-faer",
+ "bytemuck",
+ "cudarc",
+ "etcetera",
+ "libloading 0.8.9",
+ "objc2",
+ "objc2-foundation",
+ "objc2-metal",
+]
+
+[[package]]
+name = "arael-macros"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac57e1fbb0bce422f052d2d3cf7fa6e75e7136be6383df01da2b36c2ac713342"
 dependencies = [
  "arael-sym",
  "arael-sym-macros",
@@ -67,18 +85,18 @@ dependencies = [
 
 [[package]]
 name = "arael-sym"
-version = "0.9.3"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19b1eb7a73d8d4330220fccf12412a7abed64ae67fd48d93cca2390616c9c3e5"
+checksum = "201cfad4be7f163c82b4c780641a19d5212f04ae1a957a9644678a79384c44b3"
 dependencies = [
  "arael-sym-macros",
 ]
 
 [[package]]
 name = "arael-sym-macros"
-version = "0.9.3"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0315652143ecaaa43c4e87f6bf62d23ceb4b0d2ae2558e8328c1b3e2292df8ad"
+checksum = "5e981febd637095c6ce57670c91c41c403b1b3ad39966f569a31974f5e03b3ba"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -160,6 +178,8 @@ name = "colmap-arael"
 version = "0.1.0"
 dependencies = [
  "arael",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -231,6 +251,15 @@ name = "crunchy"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
+
+[[package]]
+name = "cudarc"
+version = "0.19.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7359bf1de037ddada72729c3acec9b040f3468400c6e9e740b01ba0cd2e89562"
+dependencies = [
+ "libloading 0.9.1",
+]
 
 [[package]]
 name = "defer"
@@ -326,6 +355,16 @@ name = "equator-macro"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b14b339eb76d07f052cdbad76ca7c1310e56173a138095d3bf42a23c06ef5d8"
+
+[[package]]
+name = "etcetera"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de48cc4d1c1d97a20fd819def54b890cadde72ed3ad0c614822a0a433361be96"
+dependencies = [
+ "cfg-if",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "faer"
@@ -597,6 +636,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
 name = "js-sys"
 version = "0.3.104"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -618,6 +663,26 @@ name = "libc"
 version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+
+[[package]]
+name = "libloading"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
+dependencies = [
+ "cfg-if",
+ "windows-link",
+]
+
+[[package]]
+name = "libloading"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
+dependencies = [
+ "cfg-if",
+ "windows-link",
+]
 
 [[package]]
 name = "libm"
@@ -857,6 +922,42 @@ checksum = "91df4bbde75afed763b708b7eee1e8e7651e02d97f6d5dd763e89367e957b23b"
 dependencies = [
  "hermit-abi",
  "libc",
+]
+
+[[package]]
+name = "objc2"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
+dependencies = [
+ "objc2-encode",
+]
+
+[[package]]
+name = "objc2-encode"
+version = "4.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33"
+
+[[package]]
+name = "objc2-foundation"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
+dependencies = [
+ "bitflags",
+ "objc2",
+]
+
+[[package]]
+name = "objc2-metal"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794"
+dependencies = [
+ "bitflags",
+ "objc2",
+ "objc2-foundation",
 ]
 
 [[package]]
@@ -1122,6 +1223,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.4",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.154"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -1525,3 +1639,9 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"

@@ -42,6 +42,8 @@ pub struct BaProblemHandle {
 pub struct ResultDetail {
     result: arael::simple_lm::LmResult<f64>,
     buf: CString,
+    // The GPU report's name, target and reason, for ba_problem_result_gpu.
+    gpu_text: [CString; 3],
     // Whether ba_problem_result_covariance already moved the assembly out.
     cov_taken: bool,
 }
@@ -167,7 +169,8 @@ pub struct CSolveFailure {
     /// 3 SymbolicFactorization, 4 CoupledMarginalization,
     /// 5 MarginalizeMissingDiagonal, 6 BadMarginalizeSet,
     /// 7 IterativeSchurWithoutReduction, 8 SolverUnavailable,
-    /// 9 DegenerateDiagonal.
+    /// 9 DegenerateDiagonal, 10 Device (the operation and the runtime's
+    /// message in the last error's text).
     pub kind: i32,
     /// DegenerateDiagonal: 0 Nan, 1 Negative, 2 Zero.
     pub fault: i32,
@@ -237,6 +240,7 @@ fn failure_of(k: &arael::simple_lm::SolveFailureKind) -> CSolveFailure {
                 D::Zero => 2,
             };
         }
+        K::Device(_) => c.kind = 10,
     }
     c
 }
@@ -377,6 +381,9 @@ pub struct CLmConfig {
     pub covariance_ordering: u32,
     /// The BlockSupernodalMode tag (0 Auto, 1 Always, 2 Never).
     pub covariance_block_supernodal: u32,
+    /// With the LM loop on a GPU, read the parameters back after each
+    /// accepted step, for the observer; off, its params are empty there.
+    pub device_observer_params: bool,
 }
 
 fn cov_mode_of(tag: u32) -> CovMode {
@@ -429,14 +436,13 @@ fn cov_options_tags(o: &CovOptions) -> (u32, u32) {
 /// The sparse backend's options as plain data: constructed by
 /// ba_problem_sparse_options (which copies the actual Rust defaults),
 /// edited freely, passed to ba_problem_solve_sparse (null there means
-/// these defaults). Field order is C ABI. Not exposed: the
-/// marginalize range list (the model's own marginalize hint covers
-/// it) and the iterative Schur routes.
+/// these defaults). Field order is C ABI. The marginalize range list
+/// is not exposed: the model's marginalize hint covers it.
 #[repr(C)]
 pub struct CSparseOptions {
     /// SchurPolicy: 0 Auto, 1 Force, 2 Never.
     pub schur: u32,
-    /// FaerOrdering: 0 Auto, 1 Amd, 2 MarginalizeFirst, 3 Natural,
+    /// SolveOrdering: 0 Auto, 1 Amd, 2 MarginalizeFirst, 3 Natural,
     /// 4 NestedDissection.
     pub ordering: u32,
     /// EnvelopeMode: 0 Auto, 1 Always, 2 Never.
@@ -453,23 +459,48 @@ pub struct CSparseOptions {
     pub obvious_flop_ratio: f64,
     /// Conjugate-gradient tolerance for the iterative routes.
     pub cg_tol: f64,
-    /// SchurSolve: 0 Factorize, 1 Iterative, 2 IterativeImplicit.
+    /// SchurMethod: 0 Factorize, 1 Iterative, 2 IterativeImplicit.
     /// The iterative routes solve the reduced system by preconditioned
-    /// conjugate gradients; pair them with schur = Force (without a
-    /// reduction the solve fails rather than taking another route).
+    /// conjugate gradients, Iterative on the formed system (on a GPU
+    /// too), IterativeImplicit without forming it (on the host only).
+    /// Pair them with schur = Force: without a reduction the solve fails.
     pub schur_solve: u32,
-    /// CG iteration cap; 0 = unlimited.
+    /// Conjugate-gradient iteration cap; 0 = unlimited.
     pub cg_max_iters: u32,
-    /// CG restart interval; 0 = never.
+    /// Conjugate-gradient restart interval; 0 = never.
     pub cg_restart_every: u32,
     /// BlockSupernodalMode: 0 Auto, 1 Always, 2 Never. Auto takes the
-    /// block supernodal Cholesky on a sequential solve.
+    /// block supernodal Cholesky wherever the model has block structure.
     pub block_supernodal: u32,
     /// Update-batching acceptance ratio for the block supernodal route;
     /// 0 disables batching.
     pub block_supernodal_batch: f64,
     /// Memory-lean amalgamation for the block supernodal route.
     pub block_supernodal_memory_lean: bool,
+    /// Factor in f32 on the block supernodal route and refine each damped
+    /// solve against the matrix (MixedPrecision). On a GPU it also sets
+    /// the precision of the system the GPU solves. Off by default.
+    pub mixed_precision: bool,
+    /// Refinement steps at most per damped solve, under mixed_precision.
+    pub max_refinements: u32,
+    /// Relative residual the refinement stops at, under mixed_precision.
+    pub refine_tol: f64,
+    /// The GPU runtime to solve on: 0 none (the default; the host),
+    /// 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal. A capi built without the
+    /// matching `gpu-cuda` / `gpu-hip` / `gpu-cpu` / `gpu-metal` feature
+    /// fails the solve with SolverUnavailable.
+    pub gpu: u32,
+    /// The GPU of that runtime, as the runtime numbers them.
+    pub gpu_index: u32,
+    /// Assemble on the GPU too and keep the LM loop there, when the model
+    /// has a device form (on by default); off, the host assembles.
+    pub gpu_assembly: bool,
+    /// The GPU's wide scalar (GpuWide): 0 f64, 1 df32, 2 the GPU's
+    /// default (df32 on Metal, else f64; the default).
+    pub gpu_wide: u32,
+    /// Where the GPU assembly writes the model's data (GpuStaging):
+    /// 0 pinned host memory (the default), 1 ordinary host memory.
+    pub gpu_staging: u32,
 }
 
 impl CSparseOptions {
@@ -520,7 +551,29 @@ impl CSparseOptions {
             .with_narrow_band(self.narrow_band)
             .with_block_supernodal(block_supernodal)
             .with_block_supernodal_batching((batch > 0.0).then_some(batch))
-            .with_block_supernodal_memory_lean(self.block_supernodal_memory_lean);
+            .with_block_supernodal_memory_lean(self.block_supernodal_memory_lean)
+            .with_mixed_precision(self.mixed_precision.then(|| arael::simple_lm::MixedPrecision {
+                max_refinements: self.max_refinements as usize,
+                tol: self.refine_tol,
+            }))
+            .with_gpu(match self.gpu {
+                0 => None,
+                1 => Some(arael::simple_lm::GpuDevice::shared(arael::simple_lm::GpuBackend::Cuda, self.gpu_index as usize)),
+                2 => Some(arael::simple_lm::GpuDevice::shared(arael::simple_lm::GpuBackend::Hip, self.gpu_index as usize)),
+                3 => Some(arael::simple_lm::GpuDevice::shared(arael::simple_lm::GpuBackend::Cpu, self.gpu_index as usize)),
+                4 => Some(arael::simple_lm::GpuDevice::shared(arael::simple_lm::GpuBackend::Metal, self.gpu_index as usize)),
+                t => panic!("unknown gpu tag {t}"),
+            }.map(|g| match self.gpu_wide {
+                0 => g.with_wide(arael::simple_lm::GpuWide::F64),
+                1 => g.with_wide(arael::simple_lm::GpuWide::Df32),
+                2 => g,
+                t => panic!("unknown gpu_wide tag {t}"),
+            }.with_staging(match self.gpu_staging {
+                0 => arael::simple_lm::GpuStaging::Pinned,
+                1 => arael::simple_lm::GpuStaging::Pageable,
+                t => panic!("unknown gpu_staging tag {t}"),
+            })))
+            .with_gpu_assembly(self.gpu_assembly);
         let cg = arael::simple_lm::CgParams {
             tol: self.cg_tol,
             max_iters: self.cg_max_iters as usize,
@@ -582,6 +635,27 @@ pub unsafe extern "C" fn ba_problem_sparse_options(out: *mut CSparseOptions) {
         },
         block_supernodal_batch: d.block_supernodal_batch.unwrap_or(0.0),
         block_supernodal_memory_lean: d.block_supernodal_memory_lean,
+        mixed_precision: d.mixed_precision.is_some(),
+        max_refinements: d.mixed_precision.unwrap_or_default().max_refinements as u32,
+        refine_tol: d.mixed_precision.unwrap_or_default().tol,
+        gpu: match d.gpu.as_ref().map(|g| g.backend()) {
+            None => 0,
+            Some(arael::simple_lm::GpuBackend::Cuda) => 1,
+            Some(arael::simple_lm::GpuBackend::Hip) => 2,
+            Some(arael::simple_lm::GpuBackend::Cpu) => 3,
+            Some(arael::simple_lm::GpuBackend::Metal) => 4,
+        },
+        gpu_index: d.gpu.as_ref().map_or(0, |g| g.index() as u32),
+        gpu_assembly: d.gpu_assembly,
+        gpu_wide: match d.gpu.as_ref().map(|g| g.wide()) {
+            None => 2,
+            Some(arael::simple_lm::GpuWide::F64) => 0,
+            Some(arael::simple_lm::GpuWide::Df32) => 1,
+        },
+        gpu_staging: match d.gpu.as_ref().map(|g| g.staging()) {
+            None | Some(arael::simple_lm::GpuStaging::Pinned) => 0,
+            Some(arael::simple_lm::GpuStaging::Pageable) => 1,
+        },
     };
 }
 
@@ -636,6 +710,7 @@ pub unsafe extern "C" fn ba_problem_lm_config(preset: u32, out: *mut CLmConfig) 
         },
         covariance_ordering: cov_options_tags(&c.covariance_options).0,
         covariance_block_supernodal: cov_options_tags(&c.covariance_options).1,
+        device_observer_params: c.device_observer_params,
     };
 }
 
@@ -664,11 +739,57 @@ impl CLmConfig {
         });
         c.covariance = self.covariance.has.then(|| cov_mode_of(self.covariance.v));
         c.covariance_options = cov_options_of(self.covariance_ordering, self.covariance_block_supernodal);
+        c.device_observer_params = self.device_observer_params;
         if let Some(f) = self.observer {
             c = c.with_observer(CObserver { f, user: self.observer_user });
         }
         c
     }
+}
+
+/// SetupTiming mirror: where the analysis went, in seconds; a part a
+/// route does not have is zero.
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct CSetupTiming {
+    pub blocks: f64,
+    pub structure: f64,
+    pub gpu_open: f64,
+    pub ordering: f64,
+    pub weighing: f64,
+    pub factor: f64,
+    pub gpu_plan: f64,
+    pub gpu_layout: f64,
+}
+
+/// GpuTiming mirror: the GPU's own time in a GPU solve, in seconds, the
+/// linearizations and attempts timed, and within the attempts the
+/// conjugate gradients' part and their batches.
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct CGpuTiming {
+    pub assembly: f64,
+    pub attempts: f64,
+    pub assembly_count: u32,
+    pub attempt_count: u32,
+    pub cg: f64,
+    pub cg_rounds: u32,
+}
+
+/// {has, v} mirrors of `arael::option<T>` for the timing's optional
+/// parts (layouts must match the C++ side).
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct COptSetupTiming {
+    pub has: bool,
+    pub v: CSetupTiming,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct COptGpuTiming {
+    pub has: bool,
+    pub v: CGpuTiming,
 }
 
 /// LmTiming mirror: per-phase wall-clock seconds plus call counts.
@@ -694,6 +815,10 @@ pub struct CLmTiming {
     /// The covariance assembly the config asked for, after the solve
     /// and outside `total`; zero when none was asked.
     pub covariance: f64,
+    /// Where `analysis` went, from the sparse backend.
+    pub setup: COptSetupTiming,
+    /// The GPU's own time, in a solve on a GPU.
+    pub gpu: COptGpuTiming,
 }
 
 /// LmStep mirror: one attempted step of the per-attempt timeline
@@ -910,13 +1035,86 @@ pub struct CSchurPlan {
     pub route_flops: COptRouteFlops,
     pub cg_iterations: COptU32,
     pub flop_ratio: COptDouble,
-    /// ReducedOrdering: 0 NaturalBanded, 1 NaturalDense, 2 Amd, 3 Nd.
+    /// ReducedOrdering: 0 NaturalBanded, 1 NaturalDense, 2 Amd, 3 Nd, 4 Natural.
     pub ordering: COptI32,
     pub kept_bandwidth: u32,
     pub envelope: bool,
     /// Whether the block supernodal Cholesky factorized, rather than
     /// faer's scalar one.
     pub block_supernodal: bool,
+    /// Whether the factor was f32: an f32 solve's, or one under
+    /// mixed_precision.
+    pub f32_factor: bool,
+    /// Refinement steps summed over the solve, under mixed_precision.
+    pub refinements: COptU32,
+    /// Damped solves that ended above the refinement tolerance, under
+    /// mixed_precision.
+    pub refinement_shortfalls: COptU32,
+}
+
+/// Mirror of arael's GpuReport: what a solve did on the GPU it was given.
+/// The strings point into the result behind `detail` and live as long as
+/// it does. Field order is C ABI.
+#[repr(C)]
+pub struct CGpuReport {
+    /// GpuBackend: 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal.
+    pub backend: u32,
+    pub index: u32,
+    /// The device's name and compile target; empty when the solve did not
+    /// use the GPU (work 0).
+    pub name: *const c_char,
+    pub target: *const c_char,
+    pub integrated: bool,
+    /// GpuWide: 0 f64, 1 df32.
+    pub wide: u32,
+    /// GpuSolve, how the GPU solved the system: 0 not at all (work 0),
+    /// 1 an f64 factor, 2 an f32 factor, 3 conjugate gradients.
+    pub solve: u32,
+    pub f32_system: bool,
+    /// GpuWork: 0 unused, 1 the damped solves, 2 the assembly, the damped
+    /// solves and the LM loop.
+    pub work: u32,
+    /// HostAssembly, why the host assembled when work is 1: 1 asked,
+    /// 2 no device form (the reason in no_device_form), 3 no f64; else 0.
+    pub host_assembly: u32,
+    pub no_device_form: *const c_char,
+    pub reserved_bytes: u64,
+    pub buffers_created: u64,
+}
+
+/// A GPU of the machine (mirror of arael's GpuInfo). `name` is its
+/// driver's name, NUL-terminated, cut to fit. Field order is C ABI.
+#[repr(C)]
+pub struct CGpuInfo {
+    /// GpuBackend: 1 CUDA, 2 HIP, 4 Metal.
+    pub backend: u32,
+    pub index: u32,
+    pub integrated: bool,
+    pub name: [c_char; 128],
+}
+
+fn c_gpu_info(g: &arael::simple_lm::GpuInfo) -> CGpuInfo {
+    use arael::simple_lm::GpuBackend;
+    let mut name = [0 as c_char; 128];
+    // whole characters of the name, the last element left for the NUL
+    let mut len = g.name.len().min(name.len() - 1);
+    while !g.name.is_char_boundary(len) {
+        len -= 1;
+    }
+    for (c, b) in name.iter_mut().zip(&g.name.as_bytes()[..len]) {
+        *c = *b as c_char;
+    }
+    CGpuInfo {
+        backend: match g.backend {
+            GpuBackend::Cuda => 1,
+            GpuBackend::Hip => 2,
+            GpuBackend::Cpu => 3,
+            GpuBackend::Metal => 4,
+        },
+        index: g.index as u32,
+        integrated: g.integrated,
+        name,
+    }
 }
 
 unsafe fn fill_plan(out: *mut CSchurPlan, p: &arael::simple_lm::SchurPlan) {
@@ -954,6 +1152,7 @@ unsafe fn fill_plan(out: *mut CSchurPlan, p: &arael::simple_lm::SchurPlan) {
                     ReducedOrdering::NaturalDense => 1,
                     ReducedOrdering::Amd => 2,
                     ReducedOrdering::NestedDissection => 3,
+                    ReducedOrdering::Natural => 4,
                 },
             },
             None => COptI32 { has: false, v: 0 },
@@ -961,6 +1160,15 @@ unsafe fn fill_plan(out: *mut CSchurPlan, p: &arael::simple_lm::SchurPlan) {
         kept_bandwidth: p.kept_bandwidth as u32,
         envelope: p.envelope,
         block_supernodal: p.block_supernodal,
+        f32_factor: p.f32_factor,
+        refinements: match p.refinements {
+            Some(n) => COptU32 { has: true, v: n as u32 },
+            None => COptU32 { has: false, v: 0 },
+        },
+        refinement_shortfalls: match p.refinement_shortfalls {
+            Some(n) => COptU32 { has: true, v: n as u32 },
+            None => COptU32 { has: false, v: 0 },
+        },
     };
 }
 
@@ -993,6 +1201,36 @@ unsafe fn fill_result(out: *mut CLmResult, r: &arael::simple_lm::LmResult<f64>) 
             cost_eval_count: t.cost_eval_count as u32,
             advance_count: t.advance_count as u32,
             covariance: t.covariance.as_secs_f64(),
+            setup: match &t.setup {
+                Some(s) => COptSetupTiming {
+                    has: true,
+                    v: CSetupTiming {
+                        blocks: s.blocks.as_secs_f64(),
+                        structure: s.structure.as_secs_f64(),
+                        gpu_open: s.gpu_open.as_secs_f64(),
+                        ordering: s.ordering.as_secs_f64(),
+                        weighing: s.weighing.as_secs_f64(),
+                        factor: s.factor.as_secs_f64(),
+                        gpu_plan: s.gpu_plan.as_secs_f64(),
+                        gpu_layout: s.gpu_layout.as_secs_f64(),
+                    },
+                },
+                None => COptSetupTiming::default(),
+            },
+            gpu: match &t.gpu {
+                Some(g) => COptGpuTiming {
+                    has: true,
+                    v: CGpuTiming {
+                        assembly: g.assembly.as_secs_f64(),
+                        attempts: g.attempts.as_secs_f64(),
+                        assembly_count: g.assembly_count as u32,
+                        attempt_count: g.attempt_count as u32,
+                        cg: g.cg.as_secs_f64(),
+                        cg_rounds: g.cg_rounds as u32,
+                    },
+                },
+                None => COptGpuTiming::default(),
+            },
         }, true),
         None => (CLmTiming::default(), false),
     };
@@ -1011,7 +1249,19 @@ unsafe fn fill_result(out: *mut CLmResult, r: &arael::simple_lm::LmResult<f64>) 
 }
 
 fn boxed(r: arael::simple_lm::LmResult<f64>) -> *mut ResultDetail {
-    Box::into_raw(Box::new(ResultDetail { result: r, buf: CString::default(), cov_taken: false }))
+    let text = |t: &str| CString::new(t.replace('\0', " ")).unwrap_or_default();
+    let gpu_text = match &r.gpu {
+        Some(g) => [
+            text(&g.name),
+            text(&g.target),
+            match &g.work {
+                arael::simple_lm::GpuWork::Solves(arael::simple_lm::HostAssembly::NoDeviceForm(why)) => text(why),
+                _ => CString::default(),
+            },
+        ],
+        None => Default::default(),
+    };
+    Box::into_raw(Box::new(ResultDetail { result: r, buf: CString::default(), gpu_text, cov_taken: false }))
 }
 
 #[no_mangle]
@@ -1033,6 +1283,45 @@ pub unsafe extern "C" fn ba_problem_free(h: *mut BaProblemHandle) {
 #[no_mangle]
 pub unsafe extern "C" fn ba_problem_last_error(h: *const BaProblemHandle) -> *const c_char {
     (*h).text.as_ptr()
+}
+
+/// Write the model to `path` as JSON: every entity, its data, and its
+/// parameters' values and optimize flags. Returns false on failure, the
+/// reason in ba_problem_last_error.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_save_json(h: *mut BaProblemHandle, path: *const c_char) -> bool {
+    let hh = &mut *h;
+    let saved = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+        let path = std::ffi::CStr::from_ptr(path).to_str().map_err(|e| format!("the path: {e}"))?;
+        let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
+        let mut w = std::io::BufWriter::new(file);
+        arael::__serde_json::to_writer(&mut w, &hh.model).map_err(|e| format!("{path}: {e}"))?;
+        std::io::Write::flush(&mut w).map_err(|e| format!("{path}: {e}"))
+    }));
+    match saved {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => { set_text(hh, &e); false }
+        Err(p) => { let t = panic_text(p); set_text(hh, &t); false }
+    }
+}
+
+/// Replace the model with the one ba_problem_save_json wrote to `path`.
+/// Entity handles and references into the old model are invalid after a
+/// load. Returns false on failure, the model unchanged, the reason in
+/// ba_problem_last_error.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_load_json(h: *mut BaProblemHandle, path: *const c_char) -> bool {
+    let hh = &mut *h;
+    let loaded = catch_unwind(AssertUnwindSafe(|| -> Result<BaProblem, String> {
+        let path = std::ffi::CStr::from_ptr(path).to_str().map_err(|e| format!("the path: {e}"))?;
+        let file = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+        arael::__serde_json::from_reader(std::io::BufReader::new(file)).map_err(|e| format!("{path}: {e}"))
+    }));
+    match loaded {
+        Ok(Ok(m)) => { hh.model = m; true }
+        Ok(Err(e)) => { set_text(hh, &e); false }
+        Err(p) => { let t = panic_text(p); set_text(hh, &t); false }
+    }
 }
 
 /// Text report of the result behind `d` (status, cost, iterations,
@@ -1060,6 +1349,53 @@ pub unsafe extern "C" fn ba_problem_result_plan(d: *const ResultDetail, out: *mu
         }
         _ => false,
     }
+}
+
+/// What the solve behind `d` did on the GPU it was given. Returns false
+/// with `out` untouched for a solve without a GPU.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_result_gpu(d: *const ResultDetail, out: *mut CGpuReport) -> bool {
+    use arael::simple_lm::{HostAssembly, GpuBackend, GpuSolve, GpuWide, GpuWork};
+    let dd = &*d;
+    let Some(g) = &dd.result.gpu else { return false };
+    *out = CGpuReport {
+        backend: match g.backend {
+            GpuBackend::Cuda => 1,
+            GpuBackend::Hip => 2,
+            GpuBackend::Cpu => 3,
+            GpuBackend::Metal => 4,
+        },
+        index: g.index as u32,
+        name: dd.gpu_text[0].as_ptr(),
+        target: dd.gpu_text[1].as_ptr(),
+        integrated: g.integrated,
+        wide: match g.wide {
+            GpuWide::F64 => 0,
+            GpuWide::Df32 => 1,
+        },
+        solve: match g.solve {
+            None => 0,
+            Some(GpuSolve::Factor { f32: false }) => 1,
+            Some(GpuSolve::Factor { f32: true }) => 2,
+            Some(GpuSolve::ConjugateGradients) => 3,
+        },
+        f32_system: g.f32_system,
+        work: match &g.work {
+            GpuWork::Unused => 0,
+            GpuWork::Solves(_) => 1,
+            GpuWork::Loop => 2,
+        },
+        host_assembly: match &g.work {
+            GpuWork::Solves(HostAssembly::Asked) => 1,
+            GpuWork::Solves(HostAssembly::NoDeviceForm(_)) => 2,
+            GpuWork::Solves(HostAssembly::NoF64) => 3,
+            _ => 0,
+        },
+        no_device_form: dd.gpu_text[2].as_ptr(),
+        reserved_bytes: g.reserved_bytes as u64,
+        buffers_created: g.buffers_created as u64,
+    };
+    true
 }
 
 fn c_form(f: &arael::threads::FormTiming) -> CFormTiming {
@@ -1233,6 +1569,44 @@ pub extern "C" fn ba_problem_set_log_level(level: u32) {
     });
 }
 
+/// The C log sink: the user pointer given with it, the message's level
+/// (1 Error, 2 Warn, 3 Info) and the message, NUL-terminated and valid
+/// only during the call.
+type CLogSinkFn = extern "C" fn(*mut core::ffi::c_void, u32, *const c_char);
+
+struct CLogSink {
+    f: CLogSinkFn,
+    user: *mut core::ffi::c_void,
+}
+
+// The sink is called on whichever thread logs: the caller hands over a
+// function and a pointer that may be used from any thread.
+unsafe impl Send for CLogSink {}
+unsafe impl Sync for CLogSink {}
+
+impl CLogSink {
+    fn call(&self, level: arael::log::Level, msg: &str) {
+        let c = CString::new(msg.replace('\0', " ")).unwrap();
+        (self.f)(self.user, level as u32, c.as_ptr());
+    }
+}
+
+/// Send arael's log messages to `sink` instead of stderr; a null `sink`
+/// puts stderr back. Process-wide: all models and roots share it. The
+/// sink is called on whichever thread logs, several at once under
+/// threads. Returns once no call of the previous sink is running; must
+/// not be called from inside a sink.
+#[no_mangle]
+pub extern "C" fn ba_problem_set_log_sink(sink: Option<CLogSinkFn>, user: *mut core::ffi::c_void) {
+    match sink {
+        Some(f) => {
+            let s = CLogSink { f, user };
+            arael::log::set_sink(move |level, msg| s.call(level, msg));
+        }
+        None => arael::log::reset_sink(),
+    }
+}
+
 /// Stop and join arael's sweep worker threads; the next threaded solve
 /// spawns them again. Process-wide. Without the `threads` feature no
 /// worker is ever spawned and it returns at once.
@@ -1252,6 +1626,33 @@ pub unsafe extern "C" fn ba_problem_arael_version(out: *mut CAraelVersion) {
         patch: arael::VERSION.patch,
         pre: PRE.get_or_init(|| CString::new(arael::VERSION.pre).unwrap()).as_ptr(),
     };
+}
+
+/// The machine's GPUs, the preferred first (arael's
+/// GpuDevice::available): discrete before integrated, then CUDA, HIP,
+/// Metal, of the runtimes the shim was built with. Copies up to `cap`
+/// records into `out` and returns the total count -- call with cap 0 to
+/// size the buffer.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_gpu_available(out: *mut CGpuInfo, cap: u64) -> u64 {
+    let gpus = arael::simple_lm::GpuDevice::available();
+    for (i, g) in gpus.iter().take(cap as usize).enumerate() {
+        *out.add(i) = c_gpu_info(g);
+    }
+    gpus.len() as u64
+}
+
+/// The preferred GPU of the machine (arael's GpuDevice::detect, which
+/// logs what it found): true and the GPU in `out`, false with `out`
+/// untouched without one.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_gpu_detect(out: *mut CGpuInfo) -> bool {
+    let Some(gpu) = arael::simple_lm::GpuDevice::detect() else { return false };
+    // the listing's record of it has its name
+    let gpus = arael::simple_lm::GpuDevice::available();
+    let Some(g) = gpus.iter().find(|g| g.backend == gpu.backend() && g.index == gpu.index()) else { return false };
+    *out = c_gpu_info(g);
+    true
 }
 
 /// Empty string when the model is clean, the Diagnostic text otherwise.

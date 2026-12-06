@@ -18,10 +18,33 @@ set(_arael_capi_dir "${CMAKE_CURRENT_SOURCE_DIR}/../capi")
 set(_arael_cargo_target "${CMAKE_CURRENT_BINARY_DIR}/cargo")
 set(_arael_capi_lib "${_arael_cargo_target}/release/libcolmap_arael_capi.a")
 
+# The GPU runtimes the interface is built with, for SparseOptions::gpu: a
+# list of cuda, hip, metal, cpu (the CPU device), separated by commas or
+# semicolons (-DARAEL_GPU=cuda,hip), or empty for none.
+set(ARAEL_GPU "" CACHE STRING "GPU runtimes of the arael interface: a list of cuda, hip, metal, cpu, or empty")
+string(REPLACE "," ";" _arael_gpus "${ARAEL_GPU}")
+set(_arael_gpu_features "")
+foreach(_arael_gpu IN LISTS _arael_gpus)
+  if(_arael_gpu STREQUAL "cuda" OR _arael_gpu STREQUAL "hip" OR _arael_gpu STREQUAL "metal" OR _arael_gpu STREQUAL "cpu")
+    list(APPEND _arael_gpu_features gpu-${_arael_gpu})
+  else()
+    message(FATAL_ERROR "ARAEL_GPU is '${ARAEL_GPU}': a list of cuda, hip, metal, cpu, or empty")
+  endif()
+endforeach()
+set(_arael_features "")
+if(_arael_gpu_features)
+  list(JOIN _arael_gpu_features "," _arael_feature_list)
+  set(_arael_features --features ${_arael_feature_list})
+endif()
+
+# cargo runs in the shim crate's directory, as a build by hand does: it
+# and rustup read `.cargo/config.toml` and `rust-toolchain.toml` from the
+# working directory upward, not from the manifest's.
 add_custom_target(colmap_arael_capi_build
-  COMMAND cargo build --release
+  COMMAND cargo build --release ${_arael_features}
           --manifest-path "${_arael_capi_dir}/Cargo.toml"
           --target-dir "${_arael_cargo_target}"
+  WORKING_DIRECTORY "${_arael_capi_dir}"
   BYPRODUCTS "${_arael_capi_lib}"
   VERBATIM)
 
@@ -32,6 +55,11 @@ set_target_properties(arael_colmap_arael PROPERTIES
 if(UNIX)
   set_property(TARGET arael_colmap_arael APPEND PROPERTY
     INTERFACE_LINK_LIBRARIES pthread dl m)
+endif()
+# The Metal runtime's frameworks: a staticlib carries no link dependencies.
+if(APPLE AND "metal" IN_LIST _arael_gpus)
+  set_property(TARGET arael_colmap_arael APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+    "-framework Metal" "-framework Foundation" "-framework CoreFoundation" "-framework IOKit" objc)
 endif()
 # Keep the staticlib's symbols inside whatever links it. Exported from a
 # shared library, the asm routines faer uses on x86-64 (private-gemm-x86)

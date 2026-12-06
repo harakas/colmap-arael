@@ -271,6 +271,44 @@ def test_arael_ba_options_readwrite() -> None:
     assert options.envelope == pycolmap.AraelRouteMode.ALWAYS
 
 
+def test_arael_ba_options_gpu() -> None:
+    options = pycolmap.AraelBundleAdjustmentOptions()
+    # the host by default; mixed precision and case saving off
+    assert options.gpu == pycolmap.AraelGpu.NONE
+    assert options.gpu_index == 0
+    assert options.gpu_assembly
+    assert options.gpu_wide == pycolmap.AraelGpuWide.DEFAULT
+    assert not options.mixed_precision
+    assert options.save_dir == ""
+    options.gpu = pycolmap.AraelGpu("AUTO")
+    assert options.gpu == pycolmap.AraelGpu.AUTO
+    options.gpu_index = 1
+    assert options.gpu_index == 1
+    options.gpu_wide = pycolmap.AraelGpuWide.DF32
+    assert options.gpu_wide == pycolmap.AraelGpuWide.DF32
+    options.mixed_precision = True
+    assert options.mixed_precision
+    assert options.check()
+    options.gpu_index = -1
+    assert not options.check()
+
+
+def test_arael_available_gpus() -> None:
+    # bound in a pycolmap built with the arael backend
+    if not hasattr(pycolmap, "arael_available_gpus"):
+        return
+    by_name = (
+        pycolmap.AraelGpu.CUDA,
+        pycolmap.AraelGpu.HIP,
+        pycolmap.AraelGpu.METAL,
+    )
+    for device in pycolmap.arael_available_gpus():
+        assert device.gpu in by_name
+        assert device.index >= 0
+        assert device.name
+        assert isinstance(device.integrated, bool)
+
+
 def test_ba_options_check() -> None:
     options = pycolmap.BundleAdjustmentOptions()
     result = options.check()

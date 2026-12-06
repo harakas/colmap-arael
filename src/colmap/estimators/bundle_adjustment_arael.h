@@ -7,6 +7,8 @@
 
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace colmap {
 
@@ -43,6 +45,16 @@ MAKE_ENUM_CLASS_OVERLOAD_STREAM(
 
 // A route arael picks by analysis unless told otherwise.
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelRouteMode, 0, AUTO, ALWAYS, NEVER);
+
+// The GPU a solve runs on: none (the host), the machine's preferred one
+// among the runtimes the build has (AUTO), or a runtime by name. CPU is
+// arael's CPU device, which runs the GPU kernels on the host, for tests.
+MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGpu, 0, NONE, AUTO, CUDA, HIP, METAL, CPU);
+
+// The scalar a GPU computes the model's values in: the GPU's default
+// (df32 on Metal, else f64), f64, or df32 (two f32 whose sum is the
+// value, about 48 bits, in f32 arithmetic).
+MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGpuWide, 0, DEFAULT, F64, DF32);
 
 // arael-specific bundle adjustment options.
 struct AraelBundleAdjustmentOptions {
@@ -91,13 +103,66 @@ struct AraelBundleAdjustmentOptions {
   AraelRouteMode block_supernodal = AraelRouteMode::AUTO;
   AraelRouteMode envelope = AraelRouteMode::AUTO;
 
+  // Factor the reduced system in single precision and refine each damped
+  // solve against it (arael's mixed precision), at most max_refinements
+  // steps, until the relative residual is under refine_tol. On a GPU it
+  // also sets the precision of the system the GPU solves.
+  bool mixed_precision = false;
+  int max_refinements = 4;
+  double refine_tol = 1e-10;
+
+  // The GPU to solve on. With a GPU the block supernodal Cholesky and
+  // the conjugate gradients on the assembled reduced system run there.
+  // The envelope route and the implicit conjugate gradients run on the
+  // host: with a GPU, envelope AUTO does not take the envelope route, and
+  // ALWAYS or ITERATIVE_IMPLICIT leave the GPU unused, with a warning. A
+  // runtime the build lacks (ARAEL_GPU) is an error.
+  AraelGpu gpu = AraelGpu::NONE;
+  // The GPU of that runtime, as the runtime numbers them; unused by AUTO.
+  int gpu_index = 0;
+  // Whether the GPU also assembles the gradient and the Hessian and runs
+  // the LM loop; off, the host assembles.
+  bool gpu_assembly = true;
+  AraelGpuWide gpu_wide = AraelGpuWide::DEFAULT;
+
+  // A directory the solves save their cases to, empty for none: the model
+  // before the solve as JSON (`<site>-<process tag>-<n>.json`, which the model
+  // crate's replay loads) and beside it the solve's settings and record
+  // (`.solve.json`). A case is kept when its solve had at least
+  // save_min_failures failed factorizations (0 keeps every solve), at most
+  // save_max_cases per process (0: no limit).
+  std::string save_dir;
+  int save_min_failures = 1;
+  int save_max_cases = 50;
+
   bool Check() const {
     CHECK_OPTION_GT(max_num_iterations, 0);
     CHECK_OPTION(num_threads == -1 || num_threads > 0);
     CHECK_OPTION_GT(max_cg_iterations, 0);
+    CHECK_OPTION_GE(max_refinements, 0);
+    CHECK_OPTION_GT(refine_tol, 0);
+    CHECK_OPTION_GE(gpu_index, 0);
+    CHECK_OPTION_GE(save_min_failures, 0);
+    CHECK_OPTION_GE(save_max_cases, 0);
     return true;
   }
 };
+
+// A GPU of this machine, as AraelBundleAdjustmentOptions::gpu and
+// gpu_index name it.
+struct AraelGpuDevice {
+  AraelGpu gpu = AraelGpu::NONE;
+  int index = 0;
+  // Whether it shares the host's memory: an integrated GPU.
+  bool integrated = false;
+  // The device's name, as its driver reports it.
+  std::string name;
+};
+
+// The machine's GPUs among the runtimes the build has (ARAEL_GPU), the one
+// AraelGpu::AUTO solves on first; empty without one. Asked once per
+// process. arael's CPU device is not among them.
+const std::vector<AraelGpuDevice>& AraelAvailableGpus();
 
 std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
     const BundleAdjustmentOptions& options,
@@ -126,6 +191,10 @@ struct AraelBundleAdjustmentSummary : public BundleAdjustmentSummary {
   int num_effective_parameters = 0;
   int num_iterations = 0;
   int num_accepted_iterations = 0;
+  // The attempts that were not accepted: whose damped system did not
+  // factorize, and whose step raised the cost.
+  int num_factorization_failures = 0;
+  int num_rejected_steps = 0;
   // The loss the costs were measured under (DescribeLossFunction).
   std::string loss;
   // Costs in the Ceres convention, 1/2 sum rho(|r|^2).
@@ -136,8 +205,25 @@ struct AraelBundleAdjustmentSummary : public BundleAdjustmentSummary {
   // The route the linear solves took, from arael's plan: the reduction
   // and the factorization of the reduced system.
   std::string linear_solver;
-  // Threads the factorization ran on (0: every core).
+  // Threads the solve was asked for (0: every core).
   int num_threads = 0;
+  // What the threads did, from arael's thread report: the threads the
+  // cost and assembly sweeps were asked for and the linear solve was given
+  // (resolved, 0 never), whether the assembly and the cost sweeps ran over
+  // several stores (-1: the model has no threaded sweep path), and whether
+  // the sweeps fell back to one store though threads were asked for.
+  int sweep_threads = 0;
+  int linear_threads = 0;
+  int assembly_threaded = -1;
+  int cost_threaded = -1;
+  bool threads_fell_back = false;
+  // What ran on the GPU, from arael's GPU report, one line; empty for a
+  // solve without a GPU.
+  std::string gpu;
+  // The GPU's own time of the solve, in seconds: its assembly and its
+  // damped attempts (with timing gathered; zero otherwise).
+  double time_gpu_assembly = 0.0;
+  double time_gpu_attempts = 0.0;
   // Wall time of the solve, in seconds.
   double wall_time = 0.0;
   // arael's own per-phase timing, in seconds, gathered when
@@ -151,6 +237,9 @@ struct AraelBundleAdjustmentSummary : public BundleAdjustmentSummary {
   double time_advance = 0.0;
   int num_assemblies = 0;
   int num_linear_solves = 0;
+  // Where time_analysis went (arael's SetupTiming), its parts named in the
+  // order they run; empty without the sparse backend's timing.
+  std::vector<std::pair<std::string, double>> time_setup;
   // The call site (BundleAdjustmentOptions::report_site), for the record.
   std::string site;
 
