@@ -3,8 +3,11 @@
 #include "colmap/ui/options_widget.h"
 
 #include "colmap/estimators/bundle_adjustment.h"
+#include "colmap/estimators/bundle_adjustment_arael.h"
 
 #include <limits>
+#include <sstream>
+#include <string>
 
 namespace colmap {
 namespace {
@@ -19,6 +22,27 @@ int UnlimitedOptionToSpinbox(int option, int max) {
 int UnlimitedSpinboxToOption(int value) {
   return value < 0 ? std::numeric_limits<int>::max() : value;
 }
+
+#ifdef ARAEL_ENABLED
+// Whether a choice names a GPU by runtime and index; NONE and AUTO do not.
+bool IsAraelGpuByName(const AraelGpu gpu) {
+  return gpu != AraelGpu::NONE && gpu != AraelGpu::AUTO;
+}
+
+// A GPU choice as a combo box item's data: the runtime and the index.
+QVariant AraelGpuItem(const AraelGpu gpu, const int gpu_index) {
+  return QPoint(static_cast<int>(gpu), IsAraelGpuByName(gpu) ? gpu_index : 0);
+}
+
+std::string AraelGpuDeviceText(const AraelGpuDevice& device) {
+  std::ostringstream text;
+  text << device.gpu << " " << device.index << ": " << device.name;
+  if (device.integrated) {
+    text << " (integrated)";
+  }
+  return text.str();
+}
+#endif
 
 }  // namespace
 
@@ -237,6 +261,36 @@ QComboBox* OptionsWidget::AddOptionBundleAdjustmentBackend(
   return combo_box;
 }
 
+#ifdef ARAEL_ENABLED
+QComboBox* OptionsWidget::AddOptionAraelGpu(AraelGpu* gpu,
+                                            int* gpu_index,
+                                            const std::string& label_text) {
+  const std::vector<AraelGpuDevice>& devices = AraelAvailableGpus();
+  QComboBox* combo_box = new QComboBox(this);
+  combo_box->addItem("NONE (the host)", AraelGpuItem(AraelGpu::NONE, 0));
+  // AUTO solves on the first of the machine's GPUs.
+  combo_box->addItem(
+      QString::fromStdString(
+          "AUTO (" +
+          (devices.empty() ? std::string("no GPU found: the host")
+                           : AraelGpuDeviceText(devices.front())) +
+          ")"),
+      AraelGpuItem(AraelGpu::AUTO, 0));
+  for (const AraelGpuDevice& device : devices) {
+    combo_box->addItem(QString::fromStdString(AraelGpuDeviceText(device)),
+                       AraelGpuItem(device.gpu, device.index));
+  }
+  combo_box->setCurrentIndex(
+      combo_box->findData(AraelGpuItem(*gpu, *gpu_index)));
+
+  AddOptionRow(label_text, combo_box, gpu);
+
+  options_arael_gpu_.push_back({combo_box, gpu, gpu_index});
+
+  return combo_box;
+}
+#endif
+
 void OptionsWidget::AddSpacer() {
   QLabel* label = new QLabel("", this);
   label->setFont(font());
@@ -285,6 +339,13 @@ void OptionsWidget::ReadOptions() {
     option.first->setCurrentIndex(
         option.first->findData(static_cast<int>(*option.second)));
   }
+
+#ifdef ARAEL_ENABLED
+  for (auto& option : options_arael_gpu_) {
+    option.combo_box->setCurrentIndex(option.combo_box->findData(
+        AraelGpuItem(*option.gpu, *option.gpu_index)));
+  }
+#endif
 }
 
 void OptionsWidget::WriteOptions() {
@@ -324,6 +385,20 @@ void OptionsWidget::WriteOptions() {
           option.first->currentData().toInt());
     }
   }
+
+#ifdef ARAEL_ENABLED
+  // No selection: the options name a GPU that is not in the list (a GPU the
+  // machine lacks, or arael's CPU device), and stay as they are.
+  for (auto& option : options_arael_gpu_) {
+    if (option.combo_box->currentIndex() >= 0) {
+      const QPoint item = option.combo_box->currentData().toPoint();
+      *option.gpu = static_cast<AraelGpu>(item.x());
+      if (IsAraelGpuByName(*option.gpu)) {
+        *option.gpu_index = item.y();
+      }
+    }
+  }
+#endif
 }
 
 void OptionsWidget::showEvent(QShowEvent* event) { ReadOptions(); }

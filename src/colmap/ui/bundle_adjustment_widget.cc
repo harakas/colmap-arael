@@ -4,6 +4,7 @@
 
 #include "colmap/controllers/bundle_adjustment.h"
 #include "colmap/estimators/bundle_adjustment.h"
+#include "colmap/estimators/bundle_adjustment_arael.h"
 #include "colmap/estimators/bundle_adjustment_caspar.h"
 #include "colmap/estimators/bundle_adjustment_ceres.h"
 #include "colmap/ui/main_window.h"
@@ -90,6 +91,30 @@ BundleAdjustmentWidget::BundleAdjustmentWidget(MainWindow* main_window,
               ShowOption(&options->bundle_adjustment->caspar->gpu_index);
             } else {
               HideOption(&options->bundle_adjustment->caspar->gpu_index);
+            }
+          });
+#endif
+
+#ifdef ARAEL_ENABLED
+  // The arael backend's GPU, shown while arael is the backend.
+  AddOptionAraelGpu(&options->bundle_adjustment->arael->gpu,
+                    &options->bundle_adjustment->arael->gpu_index,
+                    "arael_gpu");
+
+  if (options->bundle_adjustment->backend != BundleAdjustmentBackend::ARAEL) {
+    HideOption(&options->bundle_adjustment->arael->gpu);
+  }
+
+  connect(backend_combo,
+          QOverload<int>::of(&QComboBox::currentIndexChanged),
+          [this, options, backend_combo](int idx) {
+            const bool is_arael = static_cast<BundleAdjustmentBackend>(
+                                      backend_combo->itemData(idx).toInt()) ==
+                                  BundleAdjustmentBackend::ARAEL;
+            if (is_arael) {
+              ShowOption(&options->bundle_adjustment->arael->gpu);
+            } else {
+              HideOption(&options->bundle_adjustment->arael->gpu);
             }
           });
 #endif

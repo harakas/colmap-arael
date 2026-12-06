@@ -79,7 +79,9 @@ colmap global_mapper ... --GlobalMapper.ba_backend CERES
 
 In the GUI, the backend selectors (automatic reconstruction, bundle
 adjustment, the mapper's local and global backend) list the backends
-built in.
+built in. Next to them, in the bundle adjustment dialog and in the
+mapper's bundle adjustment options, a selector picks the GPU arael
+solves on: the host, `AUTO` or one of the machine's GPUs by name.
 
 The backend's options:
 
