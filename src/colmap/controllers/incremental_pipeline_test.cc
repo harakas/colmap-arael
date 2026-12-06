@@ -885,6 +885,28 @@ TEST(IncrementalPipelineOptions, AraelGpuRunsGlobalBundleAdjustmentOnly) {
   EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, AraelGpu::CUDA);
 }
 
+// arael holds the gauge itself: with two frames in global bundle
+// adjustment, with three points in local bundle adjustment, and not at
+// all when asked for a free gauge.
+TEST(IncrementalPipelineOptions, AraelGaugePerBundleAdjustment) {
+  IncrementalPipelineOptions options;
+  EXPECT_EQ(options.GlobalBundleAdjustment().arael->gauge,
+            AraelGauge::TWO_CAMS_FROM_WORLD);
+  EXPECT_EQ(options.LocalBundleAdjustment().arael->gauge,
+            AraelGauge::THREE_POINTS);
+
+  options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
+  options.ba_arael->gauge = AraelGauge::FREE;
+  EXPECT_EQ(options.GlobalBundleAdjustment().arael->gauge, AraelGauge::FREE);
+  EXPECT_EQ(options.LocalBundleAdjustment().arael->gauge, AraelGauge::FREE);
+
+  options.ba_arael->gauge = AraelGauge::THREE_POINTS;
+  EXPECT_EQ(options.GlobalBundleAdjustment().arael->gauge,
+            AraelGauge::THREE_POINTS);
+  EXPECT_EQ(options.LocalBundleAdjustment().arael->gauge,
+            AraelGauge::THREE_POINTS);
+}
+
 TEST(IncrementalPipelineOptions, ThreadCountReachesEveryBackend) {
   IncrementalPipelineOptions options;
   options.num_threads = 3;

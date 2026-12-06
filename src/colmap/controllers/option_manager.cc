@@ -771,6 +771,13 @@ void OptionManager::AddBundleAdjustmentOptions() {
                        EnumHelpText(AraelDriverStrings()));
   AddDefaultOption("BundleAdjustmentArael.initial_lambda",
                    &bundle_adjustment->arael->initial_lambda);
+  AddDefaultEnumOption("BundleAdjustmentArael.gauge",
+                       &bundle_adjustment->arael->gauge,
+                       AraelGaugeToString,
+                       AraelGaugeFromString,
+                       EnumHelpText(AraelGaugeStrings()));
+  AddDefaultOption("BundleAdjustmentArael.lambda_floor",
+                   &bundle_adjustment->arael->lambda_floor);
   AddDefaultOption("BundleAdjustmentArael.max_num_iterations",
                    &bundle_adjustment->arael->max_num_iterations);
   AddDefaultOption("BundleAdjustmentArael.rel_precision",

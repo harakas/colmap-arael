@@ -463,6 +463,13 @@ void BindBundleAdjuster(py::module& m) {
                            .value("NIELSEN", AraelDriver::NIELSEN);
   AddStringToEnumConstructor(PyAraelDriver);
 
+  auto PyAraelGauge =
+      py::enum_<AraelGauge>(m, "AraelGauge")
+          .value("FREE", AraelGauge::FREE)
+          .value("TWO_CAMS_FROM_WORLD", AraelGauge::TWO_CAMS_FROM_WORLD)
+          .value("THREE_POINTS", AraelGauge::THREE_POINTS);
+  AddStringToEnumConstructor(PyAraelGauge);
+
   using AraelBAOpts = AraelBundleAdjustmentOptions;
   auto PyAraelBundleAdjustmentOptions =
       py::classh<AraelBAOpts>(m, "AraelBundleAdjustmentOptions")
@@ -479,6 +486,19 @@ void BindBundleAdjuster(py::module& m) {
                          &AraelBAOpts::initial_lambda,
                          "Initial LM damping; a non-positive value keeps "
                          "the preset's.")
+          .def_readwrite("gauge",
+                         &AraelBAOpts::gauge,
+                         "How the gauge is held: by two frames, by three "
+                         "points, or not at all (free, as in the Ceres "
+                         "backend). The incremental mapper's local bundle "
+                         "adjustment uses THREE_POINTS in place of "
+                         "TWO_CAMS_FROM_WORLD.")
+          .def_readwrite("lambda_floor",
+                         &AraelBAOpts::lambda_floor,
+                         "The damping LM never goes below; a non-positive "
+                         "value keeps the preset's, which is no floor. A "
+                         "free gauge needs one (the Ceres backend's is "
+                         "1e-8).")
           .def_readwrite("max_num_iterations",
                          &AraelBAOpts::max_num_iterations,
                          "Maximum number of LM iterations.")

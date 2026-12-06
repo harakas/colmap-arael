@@ -58,8 +58,8 @@ use arael::utils::Float;
 use arael::vect::{vect2, vect3};
 
 /// COLMAP's LossFunctionType on the squared residual norm `s`:
-/// 0 trivial, 1 soft L1, 2 Cauchy, 3 Huber. `k2` is the squared loss
-/// scale. Any other `kind` panics.
+/// 0 trivial, 1 soft L1, 2 Cauchy, 3 Huber, 4 Geman-McClure. `k2` is the
+/// squared loss scale. Any other `kind` panics.
 #[arael::function]
 fn colmap_loss(kind: E, s: E, k2: E) -> E {
     match kind {
@@ -67,6 +67,7 @@ fn colmap_loss(kind: E, s: E, k2: E) -> E {
         1 => loss_soft_l1(s, k2),
         2 => loss_cauchy(s, k2),
         3 => loss_huber(s, k2),
+        4 => loss_geman_mcclure(s, k2),
     }
 }
 

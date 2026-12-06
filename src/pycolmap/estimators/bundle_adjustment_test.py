@@ -229,6 +229,13 @@ def test_arael_ba_options_default_init() -> None:
         options.preset == pycolmap.AraelBundleAdjustmentPreset.WELL_CONDITIONED
     )
     assert options.driver == pycolmap.AraelDriver.NIELSEN
+    # the adjuster holds the gauge itself; the floor is for a free gauge
+    assert options.gauge == pycolmap.AraelGauge.TWO_CAMS_FROM_WORLD
+    assert options.lambda_floor == -1.0
+    options.gauge = pycolmap.AraelGauge.FREE
+    options.lambda_floor = 1e-8
+    assert options.gauge == pycolmap.AraelGauge.FREE
+    options = pycolmap.AraelBundleAdjustmentOptions()
     assert options.max_num_iterations == 100
     assert options.rel_precision == 1e-6
     assert options.num_threads == -1
@@ -491,7 +498,6 @@ def test_arael_bundle_adjustment_summary(
     config = pycolmap.BundleAdjustmentConfig()
     for image_id in reconstruction.reg_image_ids():
         config.add_image(image_id)
-    config.fix_gauge(pycolmap.BundleAdjustmentGauge.TWO_CAMS_FROM_WORLD)
     summary = pycolmap.create_default_bundle_adjuster(
         options, config, reconstruction
     ).solve()

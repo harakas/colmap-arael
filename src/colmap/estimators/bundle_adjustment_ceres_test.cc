@@ -11,6 +11,7 @@
 #include "colmap/scene/synthetic.h"
 #include "colmap/sensor/models.h"
 #include "colmap/util/cuda.h"
+#include "colmap/util/testing.h"
 
 #include <fstream>
 #include <limits>
