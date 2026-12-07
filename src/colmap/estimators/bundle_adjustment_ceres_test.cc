@@ -1488,10 +1488,10 @@ TEST(DefaultBundleAdjuster, DeprecatedPosePriorBundleAdjusterShim) {
   prior_options.ceres->prior_position_loss_scale = 1.5;
 
   auto adjuster = CreatePosePriorCeresBundleAdjuster(BundleAdjustmentOptions(),
-                                                prior_options,
-                                                scene.config,
-                                                scene.priors.pose_priors,
-                                                scene.gt_reconstruction);
+                                                     prior_options,
+                                                     scene.config,
+                                                     scene.priors.pose_priors,
+                                                     scene.gt_reconstruction);
   EXPECT_TRUE(dynamic_cast<CeresBundleAdjuster&>(*adjuster)
                   .NormalizedFromMetric()
                   .has_value());

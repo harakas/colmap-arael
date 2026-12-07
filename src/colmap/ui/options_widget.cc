@@ -270,11 +270,11 @@ QComboBox* OptionsWidget::AddOptionAraelGpu(AraelGpu* gpu,
   combo_box->addItem("NONE (the host)", AraelGpuItem(AraelGpu::NONE, 0));
   // AUTO solves on the first of the machine's GPUs.
   combo_box->addItem(
-      QString::fromStdString(
-          "AUTO (" +
-          (devices.empty() ? std::string("no GPU found: the host")
-                           : AraelGpuDeviceText(devices.front())) +
-          ")"),
+      QString::fromStdString("AUTO (" +
+                             (devices.empty()
+                                  ? std::string("no GPU found: the host")
+                                  : AraelGpuDeviceText(devices.front())) +
+                             ")"),
       AraelGpuItem(AraelGpu::AUTO, 0));
   for (const AraelGpuDevice& device : devices) {
     combo_box->addItem(QString::fromStdString(AraelGpuDeviceText(device)),
