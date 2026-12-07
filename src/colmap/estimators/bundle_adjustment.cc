@@ -59,7 +59,9 @@ std::string JsonQuoted(const std::string& text) {
           // the other control characters, which a JSON string may not
           // hold as they are
           char escaped[7];
-          std::snprintf(escaped, sizeof(escaped), "\\u%04x",
+          std::snprintf(escaped,
+                        sizeof(escaped),
+                        "\\u%04x",
                         static_cast<unsigned>(static_cast<unsigned char>(c)));
           quoted += escaped;
         } else {
