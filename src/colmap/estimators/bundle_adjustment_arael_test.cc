@@ -153,8 +153,7 @@ TEST(AraelBundleAdjuster, TwoViewRig) {
     config.AddImage(image_id);
   }
 
-  const auto summary =
-      SolveArael(FreeGaugeOptions(), config, reconstruction);
+  const auto summary = SolveArael(FreeGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
 
@@ -198,8 +197,7 @@ TEST(AraelBundleAdjuster, ManyViewRig) {
     config.AddImage(image_id);
   }
 
-  const auto summary =
-      SolveArael(FreeGaugeOptions(), config, reconstruction);
+  const auto summary = SolveArael(FreeGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
 
@@ -245,8 +243,7 @@ TEST(AraelBundleAdjuster, ManyViewRigConstantSensorFromRig) {
   }
   config.SetConstantSensorFromRigPose(reconstruction.Camera(2).SensorId());
 
-  const auto summary =
-      SolveArael(FreeGaugeOptions(), config, reconstruction);
+  const auto summary = SolveArael(FreeGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
 
@@ -291,8 +288,7 @@ TEST(AraelBundleAdjuster, ManyViewRigConstantRigFromWorld) {
   const frame_t constant_frame_id = 1;
   config.SetConstantRigFromWorldPose(constant_frame_id);
 
-  const auto summary =
-      SolveArael(FreeGaugeOptions(), config, reconstruction);
+  const auto summary = SolveArael(FreeGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
 
@@ -919,8 +915,7 @@ TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldGauge) {
       solve(FreeGaugeOptions(), free_reconstruction);
 
   // The fixed gauge takes the 7 freedoms of the similarity out.
-  EXPECT_EQ(fixed.num_effective_parameters + 7,
-            free.num_effective_parameters);
+  EXPECT_EQ(fixed.num_effective_parameters + 7, free.num_effective_parameters);
   EXPECT_NEAR(free.final_cost, fixed.final_cost, 1e-6 * fixed.final_cost);
   EXPECT_THAT(gt_reconstruction,
               ReconstructionNear(fixed_reconstruction,
@@ -970,8 +965,7 @@ TEST(AraelBundleAdjuster, HeldGaugeResultIsStableUnderRounding) {
                                const double lambda_floor) {
     PoseDifference difference;
     for (int trial = 0; trial < 5; ++trial) {
-      Reconstruction results[2] = {noisy_reconstruction,
-                                   noisy_reconstruction};
+      Reconstruction results[2] = {noisy_reconstruction, noisy_reconstruction};
       Point3D& point3D = results[1].Point3D(1 + trial);
       point3D.xyz(trial % 3) = std::nextafter(
           point3D.xyz(trial % 3), std::numeric_limits<double>::max());
@@ -1481,8 +1475,13 @@ TEST(AraelBundleAdjuster, GpuSolveReachesTheHostsResult) {
     ++num_gpu_solves;
     EXPECT_EQ(summary->termination_type,
               BundleAdjustmentTerminationType::CONVERGENCE);
-    EXPECT_NE(s.gpu.find("assembly, solves and loop"), std::string::npos)
-        << s.gpu;
+    if (s.gpu.rfind("metal:", 0) == 0) {
+      // No f64 on Metal: the host assembles, the GPU factorizes in f32.
+      EXPECT_NE(s.gpu.find("solves, f32 factor"), std::string::npos) << s.gpu;
+    } else {
+      EXPECT_NE(s.gpu.find("assembly, solves and loop"), std::string::npos)
+          << s.gpu;
+    }
     EXPECT_NEAR(s.final_cost, host.final_cost, 1e-6 * host.final_cost);
     for (const auto& [point3D_id, point3D] : on_host.Points3D()) {
       EXPECT_LT((on_gpu.Point3D(point3D_id).xyz - point3D.xyz).norm(), 1e-4);
@@ -1516,8 +1515,8 @@ TEST(AraelBundleAdjuster, AvailableGpus) {
   label << gpus.front().gpu;
   std::string expected = label.str();
   StringToLower(&expected);
-  expected += ":" + std::to_string(gpus.front().index) + " " +
-              gpus.front().name;
+  expected +=
+      ":" + std::to_string(gpus.front().index) + " " + gpus.front().name;
   EXPECT_EQ(GetAraelSummary(summary.get()).gpu.rfind(expected, 0), 0)
       << GetAraelSummary(summary.get()).gpu << " against " << expected;
 }
@@ -1552,6 +1551,41 @@ TEST(AraelBundleAdjuster, GpuSolvesWithHostAssembly) {
               1e-6 * s.final_cost);
 }
 
+// Metal's route, run on the CPU device: no f64 on the GPU, so the host
+// assembles, the GPU computes in df32 and factorizes in f32, and mixed
+// precision refines the steps. It reaches the host's result.
+TEST(AraelBundleAdjuster, MetalRouteReachesTheHostsResult) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  Reconstruction on_host = reconstruction;
+  const auto host_summary =
+      SolveArael(BundleAdjustmentOptions(), config, on_host);
+
+  Reconstruction on_gpu = reconstruction;
+  BundleAdjustmentOptions options;
+  options.arael->gpu = AraelGpu::CPU;
+  options.arael->gpu_assembly = false;
+  options.arael->gpu_wide = AraelGpuWide::DF32;
+  options.arael->mixed_precision = true;
+  std::shared_ptr<BundleAdjustmentSummary> summary;
+  try {
+    summary = SolveArael(options, config, on_gpu);
+  } catch (const std::invalid_argument&) {
+    GTEST_SKIP() << "this build has no CPU device (ARAEL_GPU=cpu)";
+  }
+  const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+  EXPECT_EQ(summary->termination_type,
+            BundleAdjustmentTerminationType::CONVERGENCE);
+  EXPECT_NE(s.gpu.find("wide df32, solves, f32 factor"), std::string::npos)
+      << s.gpu;
+  EXPECT_NEAR(s.final_cost,
+              GetAraelSummary(host_summary.get()).final_cost,
+              1e-6 * s.final_cost);
+  for (const auto& [point3D_id, point3D] : on_host.Points3D()) {
+    EXPECT_LT((on_gpu.Point3D(point3D_id).xyz - point3D.xyz).norm(), 1e-4);
+  }
+}
+
 // With a GPU the envelope route is taken only when asked for by name; it
 // runs on the host, so the GPU is then unused and the log says so.
 TEST(AraelBundleAdjuster, EnvelopeRouteLeavesTheGpuUnused) {
@@ -1576,7 +1610,9 @@ TEST(AraelBundleAdjuster, EnvelopeRouteLeavesTheGpuUnused) {
 
 // A GPU whose runtime the build lacks is an error of the configuration: the
 // solve throws, naming what is missing, and changes nothing. Metal's
-// runtime is in no build outside macOS.
+// runtime is in no build outside macOS. Metal has no f64, so the adapter
+// turns mixed precision on, and the missing runtime is the only reason
+// left.
 TEST(AraelBundleAdjuster, GpuWithoutItsRuntimeThrows) {
 #ifdef __APPLE__
   GTEST_SKIP() << "a macOS build can have every runtime";
@@ -1594,6 +1630,7 @@ TEST(AraelBundleAdjuster, GpuWithoutItsRuntimeThrows) {
   }
   EXPECT_NE(message.find("not available"), std::string::npos) << message;
   EXPECT_NE(message.find("ARAEL_GPU"), std::string::npos) << message;
+  EXPECT_EQ(message.find("MixedPrecision"), std::string::npos) << message;
   for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
     EXPECT_EQ(solved.Point3D(point3D_id).xyz, point3D.xyz);
   }
@@ -2358,7 +2395,7 @@ TEST(AraelBundleAdjuster, ResidualsMatchCeres) {
     for (const image_t image_id : reconstruction.RegImageIds()) {
       config.AddImage(image_id);
     }
-  
+
     BundleAdjustmentOptions options;
     options.print_summary = false;
     options.arael->max_num_iterations = 1;

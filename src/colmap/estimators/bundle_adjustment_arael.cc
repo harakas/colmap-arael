@@ -295,8 +295,8 @@ bool ObserveAttempt(void* user, const colmap_arael::LmIter* iter) noexcept {
   } else if (!iter->accepted) {
     ++observer.rejected_steps;
   }
-  return !(observer.check_if_stopped != nullptr &&
-           *observer.check_if_stopped && (*observer.check_if_stopped)());
+  return !(observer.check_if_stopped != nullptr && *observer.check_if_stopped &&
+           (*observer.check_if_stopped)());
 }
 
 Model::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options) {
@@ -355,8 +355,7 @@ template <typename LmConfig>
 std::string JsonLmConfig(const LmConfig& c) {
   std::ostringstream j;
   j << "{\"preset\": " << static_cast<uint32_t>(c.preset)
-    << ", \"max_iters\": " << c.max_iters
-    << ", \"min_iters\": " << c.min_iters
+    << ", \"max_iters\": " << c.max_iters << ", \"min_iters\": " << c.min_iters
     << ", \"patience\": " << c.patience
     << ", \"num_threads\": " << c.num_threads
     << ", \"abs_precision\": " << JsonNumber(c.abs_precision)
@@ -410,8 +409,8 @@ std::string JsonSparseOptions(const SparseOptions& s) {
 // sharing a save_dir do not overwrite each other's cases.
 std::atomic<int> g_case_count{0};
 std::atomic<int> g_cases_kept{0};
-const std::string g_case_tag = std::to_string(
-    std::chrono::system_clock::now().time_since_epoch().count());
+const std::string g_case_tag =
+    std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
 
 // arael's log messages go to COLMAP's log, from the first adjuster on:
 // its errors and warnings as such, the rest as information (the GPU
@@ -545,6 +544,17 @@ Model::SparseOptions CreateSparseOptions(
   if (sparse.gpu != arael::GpuBackend::None &&
       options.envelope == AraelRouteMode::AUTO) {
     sparse.envelope = arael::EnvelopeMode::Never;
+  }
+  // A GPU without f64 (Metal) factorizes an f64 solve in f32 and refines
+  // its steps against the system: mixed precision. Without it the solve
+  // cannot run there.
+  if (sparse.gpu != arael::GpuBackend::None && !arael::has_f64(sparse.gpu) &&
+      !sparse.mixed_precision) {
+    sparse.mixed_precision = true;
+    LOG_FIRST_N(INFO, 1)
+        << "arael bundle adjustment: the GPU has no f64, so its solves "
+           "factorize in f32 and refine their steps "
+           "(BundleAdjustmentArael.mixed_precision is on)";
   }
   sparse.gpu_assembly = options.gpu_assembly;
   switch (options.gpu_wide) {
@@ -829,10 +839,9 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
     const CeresBundleAdjustmentOptions& loss =
         *THROW_CHECK_NOTNULL(options_.ceres);
-    THROW_CHECK(
-        IsValidCeresLossFunction(loss.prior_position_loss_function_type,
-                                 loss.prior_position_loss_scale,
-                                 /*weight=*/1.0));
+    THROW_CHECK(IsValidCeresLossFunction(loss.prior_position_loss_function_type,
+                                         loss.prior_position_loss_scale,
+                                         /*weight=*/1.0));
     problem_.set_prior_loss(
         static_cast<uint32_t>(loss.prior_position_loss_function_type));
     problem_.set_prior_k2(loss.prior_position_loss_scale *
@@ -1025,8 +1034,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
         }
         LOG(FATAL_THROW) << "arael bundle adjustment: "
                          << (error.message == nullptr ? "" : error.message)
-                         << " (BundleAdjustmentArael.gpu "
-                         << arael_options.gpu
+                         << " (BundleAdjustmentArael.gpu " << arael_options.gpu
                          << "; the build's GPU runtimes are set with "
                             "-DARAEL_GPU)";
       }
@@ -1396,11 +1404,11 @@ class AraelBundleAdjuster : public BundleAdjuster {
       const Image& image = reconstruction_.Image(track_el.image_id);
       const FixedImage& fixed = AddFixedImage(image);
       const Point2D& point2D = image.Point2D(track_el.point2D_idx);
-      pending_fixed_.push_back(PendingFixed{
-          fixed.rig,
-          fixed.index,
-          PointIndex(point2D.point3D_id, point),
-          arael::vect2<Scalar>::from_eigen(point2D.xy)});
+      pending_fixed_.push_back(
+          PendingFixed{fixed.rig,
+                       fixed.index,
+                       PointIndex(point2D.point3D_id, point),
+                       arael::vect2<Scalar>::from_eigen(point2D.xy)});
 
       if (parameterized_camera_ids_.insert(image.CameraId()).second) {
         config_.SetConstantCamIntrinsics(image.CameraId());
@@ -1936,8 +1944,7 @@ std::string AraelBundleAdjustmentSummary::JsonRecord() const {
                                  : (assembly_threaded ? "true" : "false"))
        << ", \"cost_threaded\": "
        << (cost_threaded < 0 ? "null" : (cost_threaded ? "true" : "false"))
-       << ", \"fell_back\": " << (threads_fell_back ? "true" : "false")
-       << "}"
+       << ", \"fell_back\": " << (threads_fell_back ? "true" : "false") << "}"
        << ", \"gpu\": " << JsonQuoted(gpu)
        << ", \"time\": " << JsonNumber(wall_time);
   if (has_timing) {
@@ -1954,8 +1961,8 @@ std::string AraelBundleAdjustmentSummary::JsonRecord() const {
     if (!time_setup.empty()) {
       line << ", \"setup\": {";
       for (size_t i = 0; i < time_setup.size(); ++i) {
-        line << (i == 0 ? "" : ", ") << JsonQuoted(time_setup[i].first)
-             << ": " << JsonNumber(time_setup[i].second);
+        line << (i == 0 ? "" : ", ") << JsonQuoted(time_setup[i].first) << ": "
+             << JsonNumber(time_setup[i].second);
       }
       line << "}";
     }
