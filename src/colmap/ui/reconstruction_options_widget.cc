@@ -372,6 +372,18 @@ class GlobalMapperBundleAdjustmentOptionsWidget : public OptionsWidget {
       AddOptionInt(&bundle_adjustment.ceres->solver_options.max_num_iterations,
                    "max_num_iterations");
     }
+
+#ifdef ARAEL_ENABLED
+    if (bundle_adjustment.arael) {
+      AddSpacer();
+      AddSection("arael");
+      AddOptionAraelGpu(&bundle_adjustment.arael->gpu,
+                        &bundle_adjustment.arael->gpu_index,
+                        "gpu");
+      AddOptionInt(&bundle_adjustment.arael->max_num_iterations,
+                   "max_num_iterations");
+    }
+#endif
   }
 };
 

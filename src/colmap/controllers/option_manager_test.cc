@@ -2,6 +2,7 @@
 
 #include "colmap/controllers/option_manager.h"
 
+#include "colmap/controllers/global_pipeline.h"
 #include "colmap/controllers/image_reader.h"
 #include "colmap/controllers/incremental_pipeline.h"
 #include "colmap/estimators/bundle_adjustment_arael.h"
@@ -89,6 +90,38 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
   options.ResetOptions(/*reset_paths=*/false);
   EXPECT_EQ(options.mapper->ba_arael.get(),
             options.bundle_adjustment->arael.get());
+}
+
+// The global mapper's arael options reach its bundle adjustment, and leave
+// the incremental mapper's alone.
+TEST(OptionManager, GlobalMapperAraelOptions) {
+  OptionManager options;
+  options.AddMapperOptions();
+  options.AddGlobalMapperOptions();
+
+  std::vector<std::string> args = {
+      "colmap",
+      "--GlobalMapper.ba_arael_gpu",
+      "CPU",
+      "--GlobalMapper.ba_arael_gpu_index",
+      "2",
+      "--GlobalMapper.ba_arael_max_num_iterations",
+      "33",
+  };
+  std::vector<char*> argv;
+  argv.reserve(args.size());
+  for (auto& arg : args) {
+    argv.push_back(const_cast<char*>(arg.c_str()));
+  }
+  EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
+
+  const BundleAdjustmentOptions global =
+      options.global_mapper->mapper.BundleAdjustment();
+  ASSERT_NE(global.arael, nullptr);
+  EXPECT_EQ(global.arael->gpu, AraelGpu::CPU);
+  EXPECT_EQ(global.arael->gpu_index, 2);
+  EXPECT_EQ(global.arael->max_num_iterations, 33);
+  EXPECT_EQ(options.bundle_adjustment->arael->gpu, AraelGpu::NONE);
 }
 #endif  // ARAEL_ENABLED
 

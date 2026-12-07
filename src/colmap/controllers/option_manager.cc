@@ -1097,6 +1097,19 @@ void OptionManager::AddGlobalMapperOptions() {
   AddDefaultOption("GlobalMapper.ba_ceres_max_num_iterations",
                    &global_mapper->mapper.bundle_adjustment.ceres
                         ->solver_options.max_num_iterations);
+#ifdef ARAEL_ENABLED
+  // Bundle adjustment options (arael-specific).
+  AddDefaultEnumOption("GlobalMapper.ba_arael_gpu",
+                       &global_mapper->mapper.bundle_adjustment.arael->gpu,
+                       AraelGpuToString,
+                       AraelGpuFromString,
+                       EnumHelpText(AraelGpuStrings()));
+  AddDefaultOption("GlobalMapper.ba_arael_gpu_index",
+                   &global_mapper->mapper.bundle_adjustment.arael->gpu_index);
+  AddDefaultOption(
+      "GlobalMapper.ba_arael_max_num_iterations",
+      &global_mapper->mapper.bundle_adjustment.arael->max_num_iterations);
+#endif  // ARAEL_ENABLED
   AddDefaultOption("GlobalMapper.ba_skip_fixed_rotation_stage",
                    &global_mapper->mapper.ba_skip_fixed_rotation_stage);
   AddDefaultOption("GlobalMapper.ba_skip_joint_optimization_stage",
