@@ -13,7 +13,9 @@
 #include "colmap/util/file.h"
 #include "colmap/util/testing.h"
 
+#include <functional>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -158,11 +160,12 @@ INSTANTIATE_TEST_SUITE_P(
                       AutomaticReconstructionController::Mapper::HIERARCHICAL,
                       AutomaticReconstructionController::Mapper::GLOBAL));
 
-// The chosen bundle adjustment backend reaches the global mapper, as it does
-// the incremental one: the options the reconstruction ran with, written to
-// sparse/project.ini, carry it. CERES differs from the default of a build
-// with arael.
-TEST(AutomaticReconstructionController, BackendReachesGlobalMapper) {
+// Runs the global mapper of the automatic reconstruction on a small
+// synthetic scene, with the options set_options sets, and returns the
+// options it ran with, read from the sparse/project.ini it writes.
+std::unique_ptr<OptionManager> RunGlobalMapperOptions(
+    const std::function<void(AutomaticReconstructionController::Options*)>&
+        set_options) {
   const auto test_dir = CreateTestDir();
   const auto workspace_path = test_dir / "workspace";
   const auto image_path = test_dir / "images";
@@ -190,23 +193,60 @@ TEST(AutomaticReconstructionController, BackendReachesGlobalMapper) {
   options.use_gpu = false;
   options.random_seed = 1;
   options.mapper = AutomaticReconstructionController::Mapper::GLOBAL;
-  options.ba_backend = BundleAdjustmentBackend::CERES;
+  set_options(&options);
 
   auto reconstruction_manager = std::make_shared<ReconstructionManager>();
   AutomaticReconstructionController controller(options, reconstruction_manager);
   controller.Setup();
   controller.Start();
   controller.Wait();
-  ASSERT_GE(reconstruction_manager->Size(), 1);
+  EXPECT_GE(reconstruction_manager->Size(), 1);
 
-  OptionManager ran_with;
-  ran_with.AddAllOptions();
-  ASSERT_TRUE(ran_with.Read(workspace_path / "sparse" / "project.ini"));
-  EXPECT_EQ(ran_with.global_mapper->mapper.bundle_adjustment.backend,
-            BundleAdjustmentBackend::CERES);
-  EXPECT_EQ(ran_with.mapper->ba_global_backend, BundleAdjustmentBackend::CERES);
-  EXPECT_EQ(ran_with.mapper->ba_local_backend, BundleAdjustmentBackend::CERES);
+  auto ran_with = std::make_unique<OptionManager>();
+  ran_with->AddAllOptions();
+  EXPECT_TRUE(ran_with->Read(workspace_path / "sparse" / "project.ini"));
+  return ran_with;
 }
+
+// The chosen bundle adjustment backend reaches the global mapper, as it does
+// the incremental one. CERES differs from the default of a build with arael.
+TEST(AutomaticReconstructionController, BackendReachesGlobalMapper) {
+  const std::unique_ptr<OptionManager> ran_with = RunGlobalMapperOptions(
+      [](AutomaticReconstructionController::Options* options) {
+        options->ba_backend = BundleAdjustmentBackend::CERES;
+      });
+  EXPECT_EQ(ran_with->global_mapper->mapper.bundle_adjustment.backend,
+            BundleAdjustmentBackend::CERES);
+  EXPECT_EQ(ran_with->mapper->ba_global_backend,
+            BundleAdjustmentBackend::CERES);
+  EXPECT_EQ(ran_with->mapper->ba_local_backend, BundleAdjustmentBackend::CERES);
+}
+
+#ifdef ARAEL_ENABLED
+// The chosen arael GPU reaches both mappers. The incremental mapper's own
+// arael options are kept, and the caller's are not changed. AUTO solves on
+// the host on a machine without a GPU.
+TEST(AutomaticReconstructionController, AraelGpuReachesMappers) {
+  auto mapper_options = std::make_shared<IncrementalPipelineOptions>();
+  mapper_options->ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
+  mapper_options->ba_arael->patience = 3;
+  const std::unique_ptr<OptionManager> ran_with = RunGlobalMapperOptions(
+      [&](AutomaticReconstructionController::Options* options) {
+        options->ba_backend = BundleAdjustmentBackend::ARAEL;
+        options->ba_arael_gpu = AraelGpu::AUTO;
+        options->ba_arael_gpu_index = 1;
+        options->mapper_options = mapper_options;
+      });
+  EXPECT_EQ(ran_with->bundle_adjustment->arael->gpu, AraelGpu::AUTO);
+  EXPECT_EQ(ran_with->bundle_adjustment->arael->gpu_index, 1);
+  EXPECT_EQ(ran_with->bundle_adjustment->arael->patience, 3);
+  EXPECT_EQ(ran_with->global_mapper->mapper.bundle_adjustment.arael->gpu,
+            AraelGpu::AUTO);
+  EXPECT_EQ(ran_with->global_mapper->mapper.bundle_adjustment.arael->gpu_index,
+            1);
+  EXPECT_EQ(mapper_options->ba_arael->gpu, AraelGpu::NONE);
+}
+#endif
 
 }  // namespace
 }  // namespace colmap

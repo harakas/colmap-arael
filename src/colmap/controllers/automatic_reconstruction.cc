@@ -194,6 +194,22 @@ AutomaticReconstructionController::AutomaticReconstructionController(
     option_manager_.bundle_adjustment->ceres->use_gpu = options_.use_gpu;
   }
 
+  // The arael GPU. The incremental mapper's arael options start from the
+  // ones it was given, which mapper_options may share with the caller, in
+  // this controller's own copy, the one project.ini is written from.
+  AraelBundleAdjustmentOptions& arael =
+      *option_manager_.bundle_adjustment->arael;
+  if (option_manager_.mapper->ba_arael) {
+    arael = *option_manager_.mapper->ba_arael;
+  }
+  arael.gpu = options_.ba_arael_gpu;
+  arael.gpu_index = options_.ba_arael_gpu_index;
+  option_manager_.mapper->ba_arael = option_manager_.bundle_adjustment->arael;
+  option_manager_.global_mapper->mapper.bundle_adjustment.arael->gpu =
+      options_.ba_arael_gpu;
+  option_manager_.global_mapper->mapper.bundle_adjustment.arael->gpu_index =
+      options_.ba_arael_gpu_index;
+
   option_manager_.feature_extraction->gpu_index = options_.gpu_index;
   option_manager_.feature_matching->gpu_index = options_.gpu_index;
 #if defined(COLMAP_MVS_ENABLED)

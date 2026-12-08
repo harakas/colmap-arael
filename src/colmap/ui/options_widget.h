@@ -70,6 +70,10 @@ class OptionsWidget : public QWidget {
   void AddSpacer();
   void AddSection(const std::string& title);
 
+  // Sets the text shown on hovering over an option's row, its label and
+  // its control.
+  void SetOptionToolTip(void* option, const std::string& text);
+
   // Adds the rows that add_rows adds (sections and spacers included) as a
   // group that SetRowGroupVisible shows and hides at once. Returns the
   // group's handle.

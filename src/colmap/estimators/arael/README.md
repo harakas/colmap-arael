@@ -82,15 +82,19 @@ colmap automatic_reconstructor ... --Mapper.ba_backend ceres
 colmap global_mapper ... --GlobalMapper.ba_backend CERES
 ```
 
-`automatic_reconstructor`'s backend applies to whichever mapper it runs.
+`automatic_reconstructor`'s backend applies to whichever mapper it runs,
+and so does its arael GPU (`--Mapper.ba_arael_gpu`,
+`--Mapper.ba_arael_gpu_index`; default `NONE`, the host).
 
 In the GUI, the backend selectors (automatic reconstruction, bundle
 adjustment, the mapper's local and global backend, the global mapper's
-bundle adjustment) list the backends built in; the global mapper's
-bundle adjustment tab shows the options of the chosen backend only.
-Next to them, in the bundle adjustment dialog, in the mapper's bundle
-adjustment options and in the global mapper's, a selector picks the GPU
-arael solves on: the host, `AUTO` or one of the machine's GPUs by name.
+bundle adjustment) list the backends built in; the bundle adjustment
+dialog and the global mapper's bundle adjustment tab show the options
+of the chosen backend only, the thread count among them in the dialog.
+Next to them, in the automatic reconstruction and bundle adjustment
+dialogs, in the mapper's bundle adjustment options and in the global
+mapper's, a selector picks the GPU arael solves on: the host, `AUTO` or
+one of the machine's GPUs by name.
 
 The backend's options:
 
@@ -492,7 +496,10 @@ median 0.00, the same number of images on 74 of the 76 runs.
   flags and render on the given thread count.
 - A CI workflow that builds with arael and its CPU device and runs
   every test (`.github/workflows/build-arael.yml`).
-- The global mapper's backend selector in the GUI.
+- The GUI: the global mapper's backend selector; per-backend sections,
+  each with its thread count, in the bundle adjustment dialog; arael's
+  GPU in automatic reconstruction (also `automatic_reconstructor
+  --Mapper.ba_arael_gpu`); hover texts for the mapper's GPU options.
 - Fixes: the automatic reconstructor dropped the log level and did not
   pass its backend to the global mapper; the structure-less
   registration's pose refinement ignored the backend; a project file

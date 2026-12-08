@@ -2,8 +2,11 @@
 
 #include "colmap/ui/options_widget.h"
 
+#include "colmap/controllers/option_manager.h"
 #include "colmap/estimators/bundle_adjustment.h"
 #include "colmap/estimators/bundle_adjustment_arael.h"
+#include "colmap/ui/automatic_reconstruction_widget.h"
+#include "colmap/ui/bundle_adjustment_widget.h"
 
 #include <gtest/gtest.h>
 
@@ -181,7 +184,80 @@ TEST(OptionsWidget, AraelGpu) {
   EXPECT_EQ(gpu, AraelGpu::CPU);
   EXPECT_EQ(gpu_index, 3);
 }
+
+// The widget's combo box of the bundle adjustment backends.
+QComboBox* BackendComboBox(const OptionsWidget& widget) {
+  for (QComboBox* combo_box : widget.findChildren<QComboBox*>()) {
+    if (combo_box->findText("CERES") >= 0 &&
+        combo_box->findText("ARAEL") >= 0) {
+      return combo_box;
+    }
+  }
+  return nullptr;
+}
+
+// The number of the widget's labels that read text and are not hidden.
+int NumShownLabels(const OptionsWidget& widget, const QString& text) {
+  int num_shown = 0;
+  for (QLabel* label : widget.findChildren<QLabel*>()) {
+    if (label->text() == text && !label->isHidden()) {
+      ++num_shown;
+    }
+  }
+  return num_shown;
+}
+
+void SelectBackend(QComboBox* combo_box, BundleAdjustmentBackend backend) {
+  combo_box->setCurrentIndex(combo_box->findData(static_cast<int>(backend)));
+}
+
+// The bundle adjustment dialog shows the section of the chosen backend
+// only, each with its own thread count.
+TEST(BundleAdjustmentWidget, BackendSections) {
+  EnsureApplication();
+  OptionManager options;
+  options.bundle_adjustment->backend = BundleAdjustmentBackend::ARAEL;
+  BundleAdjustmentWidget widget(nullptr, &options);
+  QComboBox* backend = BackendComboBox(widget);
+  ASSERT_NE(backend, nullptr);
+  EXPECT_EQ(NumShownLabels(widget, "arael"), 1);
+  EXPECT_EQ(NumShownLabels(widget, "Ceres"), 0);
+  EXPECT_EQ(NumShownLabels(widget, "num_threads"), 1);
+  EXPECT_EQ(NumShownLabels(widget, "max_num_iterations"), 1);
+
+  SelectBackend(backend, BundleAdjustmentBackend::CERES);
+  EXPECT_EQ(NumShownLabels(widget, "arael"), 0);
+  EXPECT_EQ(NumShownLabels(widget, "Ceres"), 1);
+  EXPECT_EQ(NumShownLabels(widget, "num_threads"), 1);
+  EXPECT_EQ(NumShownLabels(widget, "max_num_iterations"), 1);
+}
+
+// The automatic reconstruction dialog shows arael's GPU while arael is the
+// backend.
+TEST(AutomaticReconstructionWidget, AraelGpuWithArael) {
+  EnsureApplication();
+  AutomaticReconstructionWidget widget(nullptr);
+  QComboBox* backend = BackendComboBox(widget);
+  ASSERT_NE(backend, nullptr);
+  SelectBackend(backend, BundleAdjustmentBackend::ARAEL);
+  EXPECT_EQ(NumShownLabels(widget, "arael_gpu"), 1);
+  SelectBackend(backend, BundleAdjustmentBackend::CERES);
+  EXPECT_EQ(NumShownLabels(widget, "arael_gpu"), 0);
+}
 #endif
+
+// A tool tip set on an option shows on its label and its control.
+TEST(OptionsWidget, OptionToolTip) {
+  EnsureApplication();
+  bool option = false;
+  OptionsWidget widget(nullptr);
+  QCheckBox* check_box = widget.AddOptionBool(&option, "option");
+  widget.SetOptionToolTip(&option, "What the option does.");
+  EXPECT_EQ(check_box->toolTip(), "What the option does.");
+  QLabel* label = LabelWithText(widget, "option");
+  ASSERT_NE(label, nullptr);
+  EXPECT_EQ(label->toolTip(), "What the option does.");
+}
 
 }  // namespace
 }  // namespace colmap
