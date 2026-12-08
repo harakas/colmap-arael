@@ -45,7 +45,97 @@ TEST(OptionsWidget, BundleAdjustmentBackend) {
             static_cast<int>(BundleAdjustmentBackend::CERES));
 }
 
+// The widget's label that reads text (a section title or a row label).
+QLabel* LabelWithText(const OptionsWidget& widget, const QString& text) {
+  for (QLabel* label : widget.findChildren<QLabel*>()) {
+    if (label->text() == text) {
+      return label;
+    }
+  }
+  return nullptr;
+}
+
+// A row group's rows (its section, spacer, option rows and their labels)
+// are shown and hidden at once; the rows around it are not.
+TEST(OptionsWidget, RowGroup) {
+  EnsureApplication();
+  int before = 1;
+  int inside = 2;
+  bool inside_too = false;
+  int after = 3;
+  OptionsWidget widget(nullptr);
+  QSpinBox* before_box = widget.AddOptionInt(&before, "before");
+  QSpinBox* inside_box = nullptr;
+  QCheckBox* inside_too_box = nullptr;
+  const int group = widget.AddRowGroup([&] {
+    widget.AddSpacer();
+    widget.AddSection("Group");
+    inside_box = widget.AddOptionInt(&inside, "inside");
+    inside_too_box = widget.AddOptionBool(&inside_too, "inside_too");
+  });
+  QSpinBox* after_box = widget.AddOptionInt(&after, "after");
+  QLabel* section = LabelWithText(widget, "Group");
+  ASSERT_NE(section, nullptr);
+  QLabel* inside_label = LabelWithText(widget, "inside");
+  ASSERT_NE(inside_label, nullptr);
+
+  widget.SetRowGroupVisible(group, false);
+  EXPECT_TRUE(section->isHidden());
+  EXPECT_TRUE(inside_label->isHidden());
+  EXPECT_TRUE(inside_box->isHidden());
+  EXPECT_TRUE(inside_too_box->isHidden());
+  EXPECT_FALSE(before_box->isHidden());
+  EXPECT_FALSE(after_box->isHidden());
+
+  widget.SetRowGroupVisible(group, true);
+  EXPECT_FALSE(section->isHidden());
+  EXPECT_FALSE(inside_label->isHidden());
+  EXPECT_FALSE(inside_box->isHidden());
+  EXPECT_FALSE(inside_too_box->isHidden());
+}
+
 #ifdef ARAEL_ENABLED
+// Of the row groups given per backend, only the selected backend's are shown:
+// at the start, after a choice in the combo box and after the option changes
+// and is read back.
+TEST(OptionsWidget, RowGroupsOfBackend) {
+  EnsureApplication();
+  BundleAdjustmentBackend backend = BundleAdjustmentBackend::CERES;
+  int ceres_option = 1;
+  int arael_option = 2;
+  OptionsWidget widget(nullptr);
+  QComboBox* combo_box =
+      widget.AddOptionBundleAdjustmentBackend(&backend, "backend");
+  const int ceres_group = widget.AddRowGroup([&] {
+    widget.AddSection("Ceres");
+    widget.AddOptionInt(&ceres_option, "ceres_option");
+  });
+  const int arael_group = widget.AddRowGroup([&] {
+    widget.AddSection("arael");
+    widget.AddOptionInt(&arael_option, "arael_option");
+  });
+  widget.ShowRowGroupsOfBackend(
+      combo_box,
+      {{BundleAdjustmentBackend::CERES, ceres_group},
+       {BundleAdjustmentBackend::ARAEL, arael_group}});
+  QLabel* ceres = LabelWithText(widget, "Ceres");
+  QLabel* arael = LabelWithText(widget, "arael");
+  ASSERT_NE(ceres, nullptr);
+  ASSERT_NE(arael, nullptr);
+  EXPECT_FALSE(ceres->isHidden());
+  EXPECT_TRUE(arael->isHidden());
+
+  combo_box->setCurrentIndex(
+      combo_box->findData(static_cast<int>(BundleAdjustmentBackend::ARAEL)));
+  EXPECT_TRUE(ceres->isHidden());
+  EXPECT_FALSE(arael->isHidden());
+
+  backend = BundleAdjustmentBackend::CERES;
+  widget.ReadOptions();
+  EXPECT_FALSE(ceres->isHidden());
+  EXPECT_TRUE(arael->isHidden());
+}
+
 // The GPU selector lists the host, AUTO and the machine's GPUs, shows the
 // options' choice and writes a choice back: the runtime and, for a GPU by
 // name, its index.

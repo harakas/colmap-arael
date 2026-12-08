@@ -82,12 +82,15 @@ colmap automatic_reconstructor ... --Mapper.ba_backend ceres
 colmap global_mapper ... --GlobalMapper.ba_backend CERES
 ```
 
+`automatic_reconstructor`'s backend applies to whichever mapper it runs.
+
 In the GUI, the backend selectors (automatic reconstruction, bundle
-adjustment, the mapper's local and global backend) list the backends
-built in. Next to them, in the bundle adjustment dialog, in the
-mapper's bundle adjustment options and in the global mapper's, a
-selector picks the GPU arael solves on: the host, `AUTO` or one of the
-machine's GPUs by name.
+adjustment, the mapper's local and global backend, the global mapper's
+bundle adjustment) list the backends built in; the global mapper's
+bundle adjustment tab shows the options of the chosen backend only.
+Next to them, in the bundle adjustment dialog, in the mapper's bundle
+adjustment options and in the global mapper's, a selector picks the GPU
+arael solves on: the host, `AUTO` or one of the machine's GPUs by name.
 
 The backend's options:
 
@@ -489,5 +492,9 @@ median 0.00, the same number of images on 74 of the 76 runs.
   flags and render on the given thread count.
 - A CI workflow that builds with arael and its CPU device and runs
   every test (`.github/workflows/build-arael.yml`).
-- Fixes: the automatic reconstructor dropped the log level; the
-  structure-less registration's pose refinement ignored the backend.
+- The global mapper's backend selector in the GUI.
+- Fixes: the automatic reconstructor dropped the log level and did not
+  pass its backend to the global mapper; the structure-less
+  registration's pose refinement ignored the backend; a project file
+  saved an enum option (a backend, say) with the value it had at
+  startup instead of its current one.

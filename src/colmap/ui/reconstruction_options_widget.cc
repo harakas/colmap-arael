@@ -362,27 +362,44 @@ class GlobalMapperBundleAdjustmentOptionsWidget : public OptionsWidget {
         &options->global_mapper->mapper.ba_skip_joint_optimization_stage,
         "skip_joint_optimization_stage");
 
+#if defined(CASPAR_ENABLED) || defined(ARAEL_ENABLED)
+    AddSpacer();
+    QComboBox* backend_combo =
+        AddOptionBundleAdjustmentBackend(&bundle_adjustment.backend, "backend");
+#endif
+
+    // Each backend's section, shown while it is the backend.
+    std::vector<std::pair<BundleAdjustmentBackend, int>> backend_sections;
+
     if (bundle_adjustment.ceres) {
-      AddSpacer();
-      AddSection("Ceres");
-      AddOptionBool(&bundle_adjustment.ceres->use_gpu, "use_gpu");
-      AddOptionText(&bundle_adjustment.ceres->gpu_index, "gpu_index");
-      AddOptionDouble(&bundle_adjustment.ceres->loss_function_scale,
-                      "loss_function_scale");
-      AddOptionInt(&bundle_adjustment.ceres->solver_options.max_num_iterations,
-                   "max_num_iterations");
+      CeresBundleAdjustmentOptions& ceres = *bundle_adjustment.ceres;
+      backend_sections.emplace_back(
+          BundleAdjustmentBackend::CERES, AddRowGroup([&] {
+            AddSpacer();
+            AddSection("Ceres");
+            AddOptionBool(&ceres.use_gpu, "use_gpu");
+            AddOptionText(&ceres.gpu_index, "gpu_index");
+            AddOptionDouble(&ceres.loss_function_scale, "loss_function_scale");
+            AddOptionInt(&ceres.solver_options.max_num_iterations,
+                         "max_num_iterations");
+          }));
     }
 
 #ifdef ARAEL_ENABLED
     if (bundle_adjustment.arael) {
-      AddSpacer();
-      AddSection("arael");
-      AddOptionAraelGpu(&bundle_adjustment.arael->gpu,
-                        &bundle_adjustment.arael->gpu_index,
-                        "gpu");
-      AddOptionInt(&bundle_adjustment.arael->max_num_iterations,
-                   "max_num_iterations");
+      AraelBundleAdjustmentOptions& arael = *bundle_adjustment.arael;
+      backend_sections.emplace_back(
+          BundleAdjustmentBackend::ARAEL, AddRowGroup([&] {
+            AddSpacer();
+            AddSection("arael");
+            AddOptionAraelGpu(&arael.gpu, &arael.gpu_index, "gpu");
+            AddOptionInt(&arael.max_num_iterations, "max_num_iterations");
+          }));
     }
+#endif
+
+#if defined(CASPAR_ENABLED) || defined(ARAEL_ENABLED)
+    ShowRowGroupsOfBackend(backend_combo, std::move(backend_sections));
 #endif
   }
 };

@@ -305,6 +305,53 @@ void OptionsWidget::AddSection(const std::string& title) {
       label, grid_layout_->rowCount(), 0, 1, 2, Qt::AlignHCenter);
 }
 
+int OptionsWidget::AddRowGroup(const std::function<void()>& add_rows) {
+  const int first_row = grid_layout_->rowCount();
+  add_rows();
+  row_groups_.emplace_back(first_row, grid_layout_->rowCount());
+  return static_cast<int>(row_groups_.size()) - 1;
+}
+
+void OptionsWidget::SetRowGroupVisible(const int group, const bool visible) {
+  const auto [first_row, end_row] = row_groups_.at(group);
+  for (int row = first_row; row < end_row; ++row) {
+    for (int column = 0; column < grid_layout_->columnCount(); ++column) {
+      // A spanning item (a section, a spacer) is found at each of its cells;
+      // setting it again is harmless.
+      QLayoutItem* item = grid_layout_->itemAtPosition(row, column);
+      if (item == nullptr) {
+        continue;
+      }
+      if (QWidget* widget = item->widget()) {
+        widget->setVisible(visible);
+      } else if (QLayout* layout = item->layout()) {
+        for (int i = 0; i < layout->count(); ++i) {
+          if (QWidget* widget = layout->itemAt(i)->widget()) {
+            widget->setVisible(visible);
+          }
+        }
+      }
+    }
+  }
+}
+
+void OptionsWidget::ShowRowGroupsOfBackend(
+    QComboBox* backend_combo_box,
+    std::vector<std::pair<BundleAdjustmentBackend, int>> row_groups) {
+  auto show = [this, backend_combo_box, row_groups = std::move(row_groups)]() {
+    const auto backend = static_cast<BundleAdjustmentBackend>(
+        backend_combo_box->currentData().toInt());
+    for (const auto& [group_backend, group] : row_groups) {
+      SetRowGroupVisible(group, group_backend == backend);
+    }
+  };
+  show();
+  connect(backend_combo_box,
+          QOverload<int>::of(&QComboBox::currentIndexChanged),
+          this,
+          show);
+}
+
 void OptionsWidget::ReadOptions() {
   for (auto& option : options_int_) {
     option.first->setValue(*option.second);

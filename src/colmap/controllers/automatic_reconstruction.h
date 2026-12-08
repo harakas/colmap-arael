@@ -117,7 +117,8 @@ class AutomaticReconstructionController : public Thread {
     // used. By default, all available GPUs will be used in all stages.
     std::string gpu_index = "-1";
 
-    // Bundle adjustment solver backend for local and global BA.
+    // Bundle adjustment solver backend of every mapper, for local and global
+    // BA.
     BundleAdjustmentBackend ba_backend = DefaultBundleAdjustmentBackend();
 
     // The incremental mapper's options, applied on top of the data type
