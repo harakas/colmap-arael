@@ -229,12 +229,15 @@ def test_arael_ba_options_default_init() -> None:
         options.preset == pycolmap.AraelBundleAdjustmentPreset.WELL_CONDITIONED
     )
     assert options.driver == pycolmap.AraelDriver.NIELSEN
-    # the adjuster holds the gauge itself; the floor is for a free gauge
-    assert options.gauge == pycolmap.AraelGauge.TWO_CAMS_FROM_WORLD
-    assert options.lambda_floor == -1.0
-    options.gauge = pycolmap.AraelGauge.FREE
-    options.lambda_floor = 1e-8
+    # the gauge is free, as in the Ceres backend; a non-positive floor
+    # gives a free gauge the Ceres backend's
     assert options.gauge == pycolmap.AraelGauge.FREE
+    assert options.lambda_floor == -1.0
+    assert options.patience == -1
+    options.gauge = pycolmap.AraelGauge.TWO_CAMS_FROM_WORLD
+    assert options.gauge == pycolmap.AraelGauge.TWO_CAMS_FROM_WORLD
+    pipeline = pycolmap.IncrementalPipelineOptions()
+    assert pipeline.ba_local_gauge == pycolmap.AraelGauge.THREE_POINTS
     options = pycolmap.AraelBundleAdjustmentOptions()
     assert options.max_num_iterations == 100
     assert options.rel_precision == 1e-6

@@ -61,6 +61,21 @@ BundleAdjustmentOptions FreeGaugeOptions() {
   return options;
 }
 
+// Options that hold the gauge with two frames.
+BundleAdjustmentOptions HeldGaugeOptions() {
+  BundleAdjustmentOptions options;
+  options.arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
+  return options;
+}
+
+// The gauge is free by default, as in the Ceres backend, with that
+// backend's damping floor.
+TEST(AraelBundleAdjuster, FreeGaugeByDefault) {
+  const BundleAdjustmentOptions options;
+  EXPECT_EQ(options.arael->gauge, AraelGauge::FREE);
+  EXPECT_LE(options.arael->lambda_floor, 0);  // the free gauge's 1e-8 then
+}
+
 void ExpectVariableCamera(const Camera& camera, const Camera& orig_camera) {
   const size_t focal_length_idx = SimpleRadialCameraModel::focal_length_idxs[0];
   const size_t extra_param_idx = SimpleRadialCameraModel::extra_params_idxs[0];
@@ -667,9 +682,7 @@ TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorld) {
   options.refine_rig_from_world = true;
   ExpectValidSolve(332);
 
-  // The default.
-  options.arael->gauge = BundleAdjustmentOptions().arael->gauge;
-  EXPECT_EQ(options.arael->gauge, AraelGauge::TWO_CAMS_FROM_WORLD);
+  options.arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
   options.refine_rig_from_world = false;
   ExpectValidSolve(320);
 
@@ -812,15 +825,14 @@ TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldFallback) {
 
   // Two reference cameras in different frames are needed to hold the gauge
   // with two cameras; without them three points hold it.
-  const auto summary =
-      SolveArael(BundleAdjustmentOptions(), config, reconstruction);
+  const auto summary = SolveArael(HeldGaugeOptions(), config, reconstruction);
   ASSERT_NE(summary->termination_type,
             BundleAdjustmentTerminationType::FAILURE);
   EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
 }
 
 // Three constant points that span three dimensions hold the gauge, and
-// the default then holds no frame on top of them.
+// TWO_CAMS_FROM_WORLD then holds no frame on top of them.
 TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
@@ -841,7 +853,7 @@ TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
   // Free: 316 parameters. Two frames take out 7.
   {
     Reconstruction solved = orig_reconstruction;
-    const auto summary = SolveArael(BundleAdjustmentOptions(), config, solved);
+    const auto summary = SolveArael(HeldGaugeOptions(), config, solved);
     ASSERT_TRUE(summary->IsSolutionUsable());
     EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 309);
     ExpectConstantCamFromWorld(solved.Image(1), orig_reconstruction.Image(1));
@@ -851,7 +863,7 @@ TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
   config.AddConstantPoint(1);
   {
     Reconstruction solved = orig_reconstruction;
-    const auto summary = SolveArael(BundleAdjustmentOptions(), config, solved);
+    const auto summary = SolveArael(HeldGaugeOptions(), config, solved);
     ASSERT_TRUE(summary->IsSolutionUsable());
     EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 306);
   }
@@ -861,7 +873,7 @@ TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
   config.AddConstantPoint(3);
   {
     Reconstruction solved = orig_reconstruction;
-    const auto summary = SolveArael(BundleAdjustmentOptions(), config, solved);
+    const auto summary = SolveArael(HeldGaugeOptions(), config, solved);
     ASSERT_TRUE(summary->IsSolutionUsable());
     EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
     ExpectVariableCamFromWorld(solved.Image(1), orig_reconstruction.Image(1));
@@ -874,8 +886,7 @@ TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
 }
 
 // The gauge does not change the optimum: a solve with the gauge free
-// reaches the cost of the default, which holds it, at another
-// representative.
+// reaches the cost of one that holds it, at another representative.
 TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldGauge) {
   Reconstruction gt_reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
@@ -909,7 +920,7 @@ TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldGauge) {
 
   Reconstruction fixed_reconstruction = noisy_reconstruction;
   const AraelBundleAdjustmentSummary fixed =
-      solve(BundleAdjustmentOptions(), fixed_reconstruction);
+      solve(HeldGaugeOptions(), fixed_reconstruction);
   Reconstruction free_reconstruction = noisy_reconstruction;
   const AraelBundleAdjustmentSummary free =
       solve(FreeGaugeOptions(), free_reconstruction);
@@ -998,13 +1009,10 @@ TEST(AraelBundleAdjuster, HeldGaugeResultIsStableUnderRounding) {
     return difference;
   };
 
-  const BundleAdjustmentOptions defaults;
-  EXPECT_EQ(defaults.arael->gauge, AraelGauge::TWO_CAMS_FROM_WORLD);
   for (const AraelGauge gauge :
        {AraelGauge::TWO_CAMS_FROM_WORLD, AraelGauge::THREE_POINTS}) {
     SCOPED_TRACE(gauge);
-    const PoseDifference held =
-        solve_twice(gauge, defaults.arael->lambda_floor);
+    const PoseDifference held = solve_twice(gauge, /*lambda_floor=*/-1.0);
     EXPECT_LT(held.rotation_deg, 1e-9);
     EXPECT_LT(held.proj_center, 1e-9);
   }
@@ -1072,7 +1080,7 @@ TEST(AraelBundleAdjuster, NarrowBaselineStepsStayValid) {
     SCOPED_TRACE(free_gauge ? "gauge free" : "gauge held");
     Reconstruction reconstruction = noisy_reconstruction;
     BundleAdjustmentOptions options =
-        free_gauge ? FreeGaugeOptions() : BundleAdjustmentOptions();
+        free_gauge ? FreeGaugeOptions() : HeldGaugeOptions();
     options.refine_focal_length = false;
     options.refine_extra_params = false;
     options.constant_rig_from_world_rotation = true;
@@ -1327,6 +1335,77 @@ TEST(AraelBundleAdjuster, SavesCases) {
   SolveArael(options, config, again);
   EXPECT_TRUE(!std::filesystem::exists(none) ||
               std::filesystem::is_empty(none));
+}
+
+// The stop's patience reaches arael's solve, as its saved settings show;
+// a non-positive value keeps the preset's (1 for WELL_CONDITIONED).
+TEST(AraelBundleAdjuster, Patience) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  for (const int patience : {-1, 3}) {
+    SCOPED_TRACE(patience);
+    const std::filesystem::path dir =
+        CreateTestDir() / ("patience" + std::to_string(patience));
+    Reconstruction solved = reconstruction;
+    BundleAdjustmentOptions options;
+    options.arael->patience = patience;
+    options.arael->save_dir = dir.string();
+    options.arael->save_min_failures = 0;
+    const auto summary = SolveArael(options, config, solved);
+    EXPECT_TRUE(summary->IsSolutionUsable());
+    std::string text;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+      if (entry.path().filename().string().find(".solve.json") !=
+          std::string::npos) {
+        std::ifstream file(entry.path());
+        text.assign(std::istreambuf_iterator<char>(file),
+                    std::istreambuf_iterator<char>());
+      }
+    }
+    const std::string expected =
+        "\"patience\": " + std::to_string(patience > 0 ? patience : 1);
+    EXPECT_NE(text.find(expected), std::string::npos) << text.substr(0, 200);
+  }
+}
+
+// A free gauge without a floor of its own gets the Ceres backend's, 1e-8;
+// a held gauge keeps the preset's, and a floor given is the one used.
+TEST(AraelBundleAdjuster, FreeGaugeFloor) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  struct Case {
+    AraelGauge gauge;
+    double lambda_floor;
+    double expected;
+  };
+  int index = 0;
+  for (const Case& c : {Case{AraelGauge::FREE, -1, 1e-8},
+                        Case{AraelGauge::FREE, 1e-6, 1e-6},
+                        Case{AraelGauge::TWO_CAMS_FROM_WORLD, -1, 1e-12}}) {
+    SCOPED_TRACE(c.gauge);
+    const std::filesystem::path dir =
+        CreateTestDir() / ("floor" + std::to_string(index++));
+    Reconstruction solved = reconstruction;
+    BundleAdjustmentOptions options;
+    options.arael->gauge = c.gauge;
+    options.arael->lambda_floor = c.lambda_floor;
+    options.arael->save_dir = dir.string();
+    options.arael->save_min_failures = 0;
+    SolveArael(options, config, solved);
+    std::string text;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+      if (entry.path().filename().string().find(".solve.json") !=
+          std::string::npos) {
+        std::ifstream file(entry.path());
+        text.assign(std::istreambuf_iterator<char>(file),
+                    std::istreambuf_iterator<char>());
+      }
+    }
+    const std::string key = "\"lambda_floor\": ";
+    const size_t at = text.find(key);
+    ASSERT_NE(at, std::string::npos);
+    EXPECT_DOUBLE_EQ(std::stod(text.substr(at + key.size())), c.expected);
+  }
 }
 
 // The summary says what the threads did: the counts asked for, resolved,
@@ -2097,9 +2176,11 @@ TEST(AraelBundleAdjuster, MatchesCeresOptimum) {
     options.arael->max_num_iterations = 500;
     options.arael->rel_precision = 1e-12;
     // With the gauge held by the config neither backend needs its own
-    // hold: Ceres's damping floor slows the last digits of a flat valley.
+    // hold, nor the damping floor a free gauge gets, which slows the last
+    // digits of a flat valley.
     options.ceres->solver_options.max_trust_region_radius = 1e16;
     options.arael->gauge = AraelGauge::FREE;
+    options.arael->lambda_floor = 1e-12;
     options.refine_extra_params = c.refine_extra_params;
 
     Reconstruction ceres_reconstruction = reconstruction;

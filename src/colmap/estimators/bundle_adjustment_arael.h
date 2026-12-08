@@ -80,14 +80,16 @@ struct AraelBundleAdjustmentOptions {
   // Initial LM damping; a non-positive value keeps the preset's.
   double initial_lambda = -1.0;
 
-  // How the gauge is held. The incremental mapper's local bundle
-  // adjustment uses THREE_POINTS in place of TWO_CAMS_FROM_WORLD. Position
+  // How the gauge is held: free, as in the Ceres backend, by default. The
+  // incremental mapper's local bundle adjustment uses its own
+  // (IncrementalPipelineOptions::ba_local_gauge, three points). Position
   // priors in use hold the gauge themselves.
-  AraelGauge gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
+  AraelGauge gauge = AraelGauge::FREE;
 
-  // The damping LM never goes below; a non-positive value keeps the
-  // preset's, which is no floor. A free gauge needs one: 1e-8 is the Ceres
-  // backend's, its max_trust_region_radius of 1e8.
+  // The damping LM never goes below. A non-positive value keeps the
+  // preset's, which is no floor, and with a FREE gauge sets the Ceres
+  // backend's, 1e-8 (its max_trust_region_radius of 1e8): a free gauge
+  // needs one.
   double lambda_floor = -1.0;
 
   // Maximum number of LM iterations.
@@ -99,6 +101,10 @@ struct AraelBundleAdjustmentOptions {
   // of at most one more iteration. A non-positive value keeps the
   // preset's.
   double rel_precision = 1e-6;
+
+  // Consecutive small steps (rel_precision) that end the solve; a
+  // non-positive value keeps the preset's (1 for WELL_CONDITIONED).
+  int patience = -1;
 
   // Floor under the damping scale of a parameter with no curvature
   // (a point every observation of which is zeroed), so it stays put
@@ -184,8 +190,8 @@ struct AraelGpuDevice {
 // process. arael's CPU device is not among them.
 const std::vector<AraelGpuDevice>& AraelAvailableGpus();
 
-// The arael bundle adjuster. It holds the gauge itself (see
-// AraelBundleAdjustmentOptions::gauge). As the Ceres backend's, with
+// The arael bundle adjuster. It leaves the gauge free or holds it
+// (AraelBundleAdjustmentOptions::gauge). As the Ceres backend's, with
 // options.pose_prior.use_position, at least three usable position priors
 // and a variable rig_from_world pose it aligns the reconstruction to the
 // priors and adds a prior on the camera centre of each of their images.

@@ -109,14 +109,19 @@ TEST(GlobalPipeline, SfMWithRandomSeedStability) {
     auto reconstruction_manager1 =
         run_mapper(/*num_threads=*/3, /*random_seed=*/kRandomSeed);
     // Same seed should produce similar results, up to floating-point variations
-    // in optimization.
+    // in optimization. arael's threaded solves round differently from run to
+    // run, and with the gauge free that difference becomes a similarity
+    // between the two models, so they are compared after aligning them.
+    const bool align =
+        GlobalPipelineOptions().mapper.bundle_adjustment.backend ==
+        BundleAdjustmentBackend::ARAEL;
     EXPECT_THAT(*reconstruction_manager0->Get(0),
                 ReconstructionNear(*reconstruction_manager1->Get(0),
                                    /*max_rotation_error_deg=*/1e-9,
                                    /*max_proj_center_error=*/1e-9,
                                    /*max_scale_error=*/std::nullopt,
                                    /*num_obs_tolerance=*/0.01,
-                                   /*align=*/false));
+                                   align));
   }
 }
 

@@ -511,6 +511,10 @@ void BindBundleAdjuster(py::module& m) {
                          "Relative cost improvement below which an accepted "
                          "step counts as small; a non-positive value keeps "
                          "the preset's.")
+          .def_readwrite("patience",
+                         &AraelBAOpts::patience,
+                         "Consecutive small steps that end the solve; a "
+                         "non-positive value keeps the preset's.")
           .def_readwrite("min_diagonal",
                          &AraelBAOpts::min_diagonal,
                          "Floor under the damping scale of a parameter with "
