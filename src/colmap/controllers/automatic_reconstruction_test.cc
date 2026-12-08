@@ -2,6 +2,10 @@
 
 #include "colmap/controllers/automatic_reconstruction.h"
 
+#include "colmap/controllers/global_pipeline.h"
+#include "colmap/controllers/incremental_pipeline.h"
+#include "colmap/controllers/option_manager.h"
+#include "colmap/estimators/bundle_adjustment.h"
 #include "colmap/scene/database.h"
 #include "colmap/scene/reconstruction_manager.h"
 #include "colmap/scene/reconstruction_matchers.h"
@@ -153,6 +157,56 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(AutomaticReconstructionController::Mapper::INCREMENTAL,
                       AutomaticReconstructionController::Mapper::HIERARCHICAL,
                       AutomaticReconstructionController::Mapper::GLOBAL));
+
+// The chosen bundle adjustment backend reaches the global mapper, as it does
+// the incremental one: the options the reconstruction ran with, written to
+// sparse/project.ini, carry it. CERES differs from the default of a build
+// with arael.
+TEST(AutomaticReconstructionController, BackendReachesGlobalMapper) {
+  const auto test_dir = CreateTestDir();
+  const auto workspace_path = test_dir / "workspace";
+  const auto image_path = test_dir / "images";
+  CreateDirIfNotExists(workspace_path);
+  CreateDirIfNotExists(image_path);
+  {
+    Reconstruction gt_reconstruction;
+    SyntheticDatasetOptions synthetic_dataset_options;
+    synthetic_dataset_options.num_rigs = 5;
+    synthetic_dataset_options.num_cameras_per_rig = 1;
+    synthetic_dataset_options.num_frames_per_rig = 1;
+    synthetic_dataset_options.num_points3D = 200;
+    auto database = Database::Open(workspace_path / "database.db");
+    SynthesizeDataset(
+        synthetic_dataset_options, &gt_reconstruction, database.get());
+  }
+
+  AutomaticReconstructionController::Options options;
+  options.workspace_path = workspace_path;
+  options.image_path = image_path;
+  options.extraction = false;
+  options.matching = false;
+  options.refine_intrinsics = false;
+  options.dense = false;
+  options.use_gpu = false;
+  options.random_seed = 1;
+  options.mapper = AutomaticReconstructionController::Mapper::GLOBAL;
+  options.ba_backend = BundleAdjustmentBackend::CERES;
+
+  auto reconstruction_manager = std::make_shared<ReconstructionManager>();
+  AutomaticReconstructionController controller(options, reconstruction_manager);
+  controller.Setup();
+  controller.Start();
+  controller.Wait();
+  ASSERT_GE(reconstruction_manager->Size(), 1);
+
+  OptionManager ran_with;
+  ran_with.AddAllOptions();
+  ASSERT_TRUE(ran_with.Read(workspace_path / "sparse" / "project.ini"));
+  EXPECT_EQ(ran_with.global_mapper->mapper.bundle_adjustment.backend,
+            BundleAdjustmentBackend::CERES);
+  EXPECT_EQ(ran_with.mapper->ba_global_backend, BundleAdjustmentBackend::CERES);
+  EXPECT_EQ(ran_with.mapper->ba_local_backend, BundleAdjustmentBackend::CERES);
+}
 
 }  // namespace
 }  // namespace colmap

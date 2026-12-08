@@ -7,6 +7,9 @@
 #include <QtCore>
 #include <QtWidgets>
 #include <filesystem>
+#include <functional>
+#include <utility>
+#include <vector>
 
 namespace colmap {
 
@@ -67,6 +70,22 @@ class OptionsWidget : public QWidget {
   void AddSpacer();
   void AddSection(const std::string& title);
 
+  // Adds the rows that add_rows adds (sections and spacers included) as a
+  // group that SetRowGroupVisible shows and hides at once. Returns the
+  // group's handle.
+  //
+  //   const int ceres_rows = AddRowGroup([&] {
+  //     AddSection("Ceres");
+  //     AddOptionBool(&ceres->use_gpu, "use_gpu");
+  //   });
+  int AddRowGroup(const std::function<void()>& add_rows);
+  void SetRowGroupVisible(int group, bool visible);
+  // Shows, of row_groups, only the groups of the backend that
+  // backend_combo_box selects, now and on every change of the selection.
+  void ShowRowGroupsOfBackend(
+      QComboBox* backend_combo_box,
+      std::vector<std::pair<BundleAdjustmentBackend, int>> row_groups);
+
   void ReadOptions();
   void WriteOptions();
 
@@ -105,6 +124,9 @@ class OptionsWidget : public QWidget {
     int* gpu_index;
   };
   std::vector<AraelGpuOption> options_arael_gpu_;
+
+  // The grid rows [first, second) of each row group.
+  std::vector<std::pair<int, int>> row_groups_;
 
  private:
   QLabel* CreateRowLabel(const std::string& label_text);
