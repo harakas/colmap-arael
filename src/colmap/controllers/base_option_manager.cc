@@ -309,6 +309,12 @@ bool BaseOptionManager::ReRead(const std::filesystem::path& path,
 }
 
 void BaseOptionManager::Write(const std::filesystem::path& path) const {
+  // An enum option is written through its string, so the string first takes
+  // the enum's current value.
+  for (const auto& info : enum_options_) {
+    info->capture();
+  }
+
   boost::property_tree::ptree pt;
 
   // First, put all options without a section and then those with a section.

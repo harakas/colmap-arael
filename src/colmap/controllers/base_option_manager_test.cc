@@ -136,6 +136,44 @@ TEST(BaseOptionManager, WriteAndRead) {
   EXPECT_EQ(enum_option_read, enum_option_write);
 }
 
+// An enum option set in code after it was registered is written with that
+// value, like the other option types.
+TEST(BaseOptionManager, WriteEnumOptionSetAfterRegistration) {
+  const auto test_dir = CreateTestDir();
+  const auto config_path = test_dir / "config.ini";
+  CreateDirIfNotExists(test_dir / "images");
+
+  int int_option_write = 1;
+  TestEnumType enum_option_write = TestEnumType::VALUE_A;
+  BaseOptionManager options_write;
+  options_write.AddDatabaseOptions();
+  options_write.AddImageOptions();
+  options_write.AddDefaultOption("int_option", &int_option_write);
+  options_write.AddDefaultEnumOption("enum_option",
+                                     &enum_option_write,
+                                     TestEnumTypeToString,
+                                     TestEnumTypeFromString);
+  *options_write.database_path = test_dir / "database.db";
+  *options_write.image_path = test_dir / "images";
+  int_option_write = 2;
+  enum_option_write = TestEnumType::VALUE_C;
+  options_write.Write(config_path);
+
+  int int_option_read = 0;
+  TestEnumType enum_option_read = TestEnumType::VALUE_A;
+  BaseOptionManager options_read;
+  options_read.AddDatabaseOptions();
+  options_read.AddImageOptions();
+  options_read.AddDefaultOption("int_option", &int_option_read);
+  options_read.AddDefaultEnumOption("enum_option",
+                                    &enum_option_read,
+                                    TestEnumTypeToString,
+                                    TestEnumTypeFromString);
+  ASSERT_TRUE(options_read.Read(config_path));
+  EXPECT_EQ(int_option_read, 2);
+  EXPECT_EQ(enum_option_read, TestEnumType::VALUE_C);
+}
+
 TEST(BaseOptionManager, ReadWithUnregisteredOptions) {
   const auto test_dir = CreateTestDir();
   const auto config_path = test_dir / "config.ini";
