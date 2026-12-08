@@ -205,6 +205,11 @@ void BindIncrementalPipeline(py::module& m) {
                      "Whether local bundle adjustment and the structure-less "
                      "registration's pose refinement run on ba_arael's GPU; "
                      "off, only global bundle adjustment does.")
+      .def_readwrite("ba_local_gauge",
+                     &Opts::ba_local_gauge,
+                     "How arael's local bundle adjustment holds the gauge, "
+                     "in place of ba_arael's gauge, which the global one "
+                     "uses.")
       .def_readwrite("ba_arael",
                      &Opts::ba_arael,
                      "The arael solver options every bundle adjustment "

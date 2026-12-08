@@ -493,15 +493,8 @@ TEST_P(BundleAdjusterBackendTest, TwoView) {
   ASSERT_TRUE(summary->IsSolutionUsable());
   EXPECT_EQ(summary->num_residuals, 400);
 
-  if (GetParam() == BundleAdjustmentBackend::ARAEL) {
-    // The arael backend holds the gauge with the first frame's pose; the
-    // others leave the gauge free.
-    ExpectConstantCamFromWorld(reconstruction.Image(1),
-                               orig_reconstruction.Image(1));
-  } else {
-    ExpectVariableCamFromWorld(reconstruction.Image(1),
-                               orig_reconstruction.Image(1));
-  }
+  ExpectVariableCamFromWorld(reconstruction.Image(1),
+                             orig_reconstruction.Image(1));
   ExpectVariableCamFromWorld(reconstruction.Image(2),
                              orig_reconstruction.Image(2));
   for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {

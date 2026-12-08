@@ -250,12 +250,7 @@ BundleAdjustmentOptions IncrementalPipelineOptions::LocalBundleAdjustment()
     if (!ba_local_gpu) {
       options.arael->gpu = AraelGpu::NONE;
     }
-    // The points a local problem shares with the images around it are
-    // constant; three points hold what they leave free, and every local
-    // image stays variable.
-    if (options.arael->gauge == AraelGauge::TWO_CAMS_FROM_WORLD) {
-      options.arael->gauge = AraelGauge::THREE_POINTS;
-    }
+    options.arael->gauge = ba_local_gauge;
     if (ba_local_max_num_iterations >= 0) {
       options.arael->max_num_iterations = ba_local_max_num_iterations;
     }

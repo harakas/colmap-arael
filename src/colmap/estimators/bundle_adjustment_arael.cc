@@ -329,9 +329,15 @@ Model::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options) {
   }
   if (options.lambda_floor > 0) {
     config.lambda_floor = options.lambda_floor;
+  } else if (options.gauge == AraelGauge::FREE) {
+    // A free gauge needs a floor: the Ceres backend's.
+    config.lambda_floor = 1e-8;
   }
   if (options.rel_precision > 0) {
     config.rel_precision = options.rel_precision;
+  }
+  if (options.patience > 0) {
+    config.patience = static_cast<uint32_t>(options.patience);
   }
   if (options.min_diagonal > 0) {
     config.min_diagonal = options.min_diagonal;

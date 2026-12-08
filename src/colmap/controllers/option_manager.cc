@@ -782,6 +782,8 @@ void OptionManager::AddBundleAdjustmentOptions() {
                    &bundle_adjustment->arael->max_num_iterations);
   AddDefaultOption("BundleAdjustmentArael.rel_precision",
                    &bundle_adjustment->arael->rel_precision);
+  AddDefaultOption("BundleAdjustmentArael.patience",
+                   &bundle_adjustment->arael->patience);
   AddDefaultOption("BundleAdjustmentArael.min_diagonal",
                    &bundle_adjustment->arael->min_diagonal);
   AddDefaultOption("BundleAdjustmentArael.num_threads",
@@ -928,6 +930,11 @@ void OptionManager::AddMapperOptions() {
                        EnumHelpText(BundleAdjustmentBackendStrings()));
   AddDefaultOption("Mapper.ba_report_path", &mapper->ba_report_path);
   AddDefaultOption("Mapper.ba_local_gpu", &mapper->ba_local_gpu);
+  AddDefaultEnumOption("Mapper.ba_local_gauge",
+                       &mapper->ba_local_gauge,
+                       AraelGaugeToString,
+                       AraelGaugeFromString,
+                       EnumHelpText(AraelGaugeStrings()));
   AddDefaultOption("Mapper.ba_min_num_residuals_for_cpu_multi_threading",
                    &mapper->ba_min_num_residuals_for_cpu_multi_threading);
   AddDefaultOption("Mapper.snapshot_path", &mapper->snapshot_path);

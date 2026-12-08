@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "colmap/estimators/bundle_adjustment_arael.h"
 #include "colmap/math/math.h"
 #include "colmap/scene/camera.h"
 #include "colmap/scene/reconstruction_manager.h"
@@ -148,6 +149,12 @@ struct IncrementalPipelineOptions {
   // only global bundle adjustment uses the GPU: local solves are small, and
   // a GPU's setup costs them more than it saves.
   bool ba_local_gpu = false;
+
+  // How arael's local bundle adjustment holds the gauge, in place of
+  // ba_arael's gauge, which the global one uses. The points a local problem
+  // shares with the images around it are constant; three points hold what
+  // they leave free.
+  AraelGauge ba_local_gauge = AraelGauge::THREE_POINTS;
 
   // Whether to use priors on the camera positions.
   bool use_prior_position = false;
