@@ -65,7 +65,19 @@ AutomaticReconstructionWidget::AutomaticReconstructionWidget(
   AddSpacer();
   AddSection("Bundle Adjustment Backend");
 
-  AddOptionBundleAdjustmentBackend(&options_.ba_backend, "Backend");
+  [[maybe_unused]] QComboBox* backend_combo =
+      AddOptionBundleAdjustmentBackend(&options_.ba_backend, "Backend");
+#endif
+
+#ifdef ARAEL_ENABLED
+  // The GPU of arael's global bundle adjustment, shown while arael is the
+  // backend.
+  const int arael_rows = AddRowGroup([&] {
+    AddOptionAraelGpu(
+        &options_.ba_arael_gpu, &options_.ba_arael_gpu_index, "arael_gpu");
+  });
+  ShowRowGroupsOfBackend(backend_combo,
+                         {{BundleAdjustmentBackend::ARAEL, arael_rows}});
 #endif
 
   AddSpacer();

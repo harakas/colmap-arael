@@ -4,6 +4,7 @@
 
 #include "colmap/controllers/option_manager.h"
 #include "colmap/estimators/bundle_adjustment.h"
+#include "colmap/estimators/bundle_adjustment_arael.h"
 #include "colmap/scene/reconstruction_manager.h"
 #include "colmap/util/enum_utils.h"
 #include "colmap/util/threading.h"
@@ -121,10 +122,16 @@ class AutomaticReconstructionController : public Thread {
     // BA.
     BundleAdjustmentBackend ba_backend = DefaultBundleAdjustmentBackend();
 
+    // The GPU the arael backend solves every mapper's global bundle
+    // adjustment on, and its index, as AraelBundleAdjustmentOptions::gpu
+    // and gpu_index name them. NONE solves on the host.
+    AraelGpu ba_arael_gpu = AraelGpu::NONE;
+    int ba_arael_gpu_index = 0;
+
     // The incremental mapper's options, applied on top of the data type
     // and quality presets; the options above still win where they
-    // overlap (the thread count, the seed, the backend). Null for the
-    // presets alone.
+    // overlap (the thread count, the seed, the backend, the arael GPU).
+    // Null for the presets alone.
     std::shared_ptr<IncrementalPipelineOptions> mapper_options;
   };
 

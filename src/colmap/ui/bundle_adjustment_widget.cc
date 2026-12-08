@@ -23,100 +23,79 @@ BundleAdjustmentWidget::BundleAdjustmentWidget(MainWindow* main_window,
   setWindowModality(Qt::ApplicationModal);
   setWindowTitle("Bundle adjustment");
 
-  AddOptionInt(
-      &options->bundle_adjustment->ceres->solver_options.max_num_iterations,
-      "max_num_iterations");
-  AddOptionInt(&options->bundle_adjustment->ceres->solver_options
-                    .max_linear_solver_iterations,
-               "max_linear_solver_iterations");
+  BundleAdjustmentOptions& bundle_adjustment = *options->bundle_adjustment;
 
-  AddOptionDoubleLog(
-      &options->bundle_adjustment->ceres->solver_options.function_tolerance,
-      "function_tolerance [10eX]",
-      -1000,
-      1000);
-  AddOptionDoubleLog(
-      &options->bundle_adjustment->ceres->solver_options.gradient_tolerance,
-      "gradient_tolerance [10eX]",
-      -1000,
-      1000);
-  AddOptionDoubleLog(
-      &options->bundle_adjustment->ceres->solver_options.parameter_tolerance,
-      "parameter_tolerance [10eX]",
-      -1000,
-      1000);
-  AddOptionDoubleLog(&options->bundle_adjustment->ceres->solver_options
-                          .max_trust_region_radius,
-                     "max_trust_region_radius [10eX]",
-                     -1000,
-                     1000);
-
-  AddOptionBool(&options->bundle_adjustment->refine_focal_length,
-                "refine_focal_length");
-  AddOptionBool(&options->bundle_adjustment->refine_principal_point,
+  AddOptionBool(&bundle_adjustment.refine_focal_length, "refine_focal_length");
+  AddOptionBool(&bundle_adjustment.refine_principal_point,
                 "refine_principal_point");
-  AddOptionBool(&options->bundle_adjustment->refine_extra_params,
-                "refine_extra_params");
-  AddOptionBool(&options->bundle_adjustment->refine_rig_from_world,
+  AddOptionBool(&bundle_adjustment.refine_extra_params, "refine_extra_params");
+  AddOptionBool(&bundle_adjustment.refine_rig_from_world,
                 "refine_rig_from_world");
-  AddOptionBool(&options->bundle_adjustment->refine_sensor_from_rig,
+  AddOptionBool(&bundle_adjustment.refine_sensor_from_rig,
                 "refine_sensor_from_rig");
-  AddOptionBool(&options->bundle_adjustment->refine_points3D,
-                "refine_points3D");
+  AddOptionBool(&bundle_adjustment.refine_points3D, "refine_points3D");
 
 #if defined(CASPAR_ENABLED) || defined(ARAEL_ENABLED)
+  AddSpacer();
   AddSection("Bundle Adjustment Backend");
-  [[maybe_unused]] QComboBox* backend_combo = AddOptionBundleAdjustmentBackend(
-      &options->bundle_adjustment->backend, "backend");
+  QComboBox* backend_combo =
+      AddOptionBundleAdjustmentBackend(&bundle_adjustment.backend, "backend");
 #endif
 
+  // Each backend's section, shown while it is the backend.
+  std::vector<std::pair<BundleAdjustmentBackend, int>> backend_sections;
+
+  auto& ceres = bundle_adjustment.ceres->solver_options;
+  backend_sections.emplace_back(
+      BundleAdjustmentBackend::CERES, AddRowGroup([&] {
+        AddSpacer();
+        AddSection("Ceres");
+        AddOptionInt(&ceres.max_num_iterations, "max_num_iterations");
+        AddOptionInt(&ceres.max_linear_solver_iterations,
+                     "max_linear_solver_iterations");
+        AddOptionDoubleLog(&ceres.function_tolerance,
+                           "function_tolerance [10eX]",
+                           -1000,
+                           1000);
+        AddOptionDoubleLog(&ceres.gradient_tolerance,
+                           "gradient_tolerance [10eX]",
+                           -1000,
+                           1000);
+        AddOptionDoubleLog(&ceres.parameter_tolerance,
+                           "parameter_tolerance [10eX]",
+                           -1000,
+                           1000);
+        AddOptionDoubleLog(&ceres.max_trust_region_radius,
+                           "max_trust_region_radius [10eX]",
+                           -1000,
+                           1000);
+        AddOptionInt(&ceres.num_threads, "num_threads", -1);
+      }));
+
 #ifdef CASPAR_ENABLED
-  AddSection("Caspar Options");
-  AddOptionText(&options->bundle_adjustment->caspar->gpu_index,
-                "gpu_index (-1 = auto)");
-
-  const bool caspar_active =
-      options->bundle_adjustment->backend == BundleAdjustmentBackend::CASPAR;
-  if (!caspar_active) {
-    HideOption(&options->bundle_adjustment->caspar->gpu_index);
-  }
-
-  connect(backend_combo,
-          QOverload<int>::of(&QComboBox::currentIndexChanged),
-          [this, options, backend_combo](int idx) {
-            const bool is_caspar = static_cast<BundleAdjustmentBackend>(
-                                       backend_combo->itemData(idx).toInt()) ==
-                                   BundleAdjustmentBackend::CASPAR;
-            if (is_caspar) {
-              ShowOption(&options->bundle_adjustment->caspar->gpu_index);
-            } else {
-              HideOption(&options->bundle_adjustment->caspar->gpu_index);
-            }
-          });
+  backend_sections.emplace_back(
+      BundleAdjustmentBackend::CASPAR, AddRowGroup([&] {
+        AddSpacer();
+        AddSection("Caspar");
+        AddOptionText(&bundle_adjustment.caspar->gpu_index,
+                      "gpu_index (-1 = auto)");
+      }));
 #endif
 
 #ifdef ARAEL_ENABLED
-  // The arael backend's GPU, shown while arael is the backend.
-  AddOptionAraelGpu(&options->bundle_adjustment->arael->gpu,
-                    &options->bundle_adjustment->arael->gpu_index,
-                    "arael_gpu");
+  AraelBundleAdjustmentOptions& arael = *bundle_adjustment.arael;
+  backend_sections.emplace_back(
+      BundleAdjustmentBackend::ARAEL, AddRowGroup([&] {
+        AddSpacer();
+        AddSection("arael");
+        AddOptionAraelGpu(&arael.gpu, &arael.gpu_index, "gpu");
+        AddOptionInt(&arael.max_num_iterations, "max_num_iterations");
+        AddOptionInt(&arael.num_threads, "num_threads", -1);
+      }));
+#endif
 
-  if (options->bundle_adjustment->backend != BundleAdjustmentBackend::ARAEL) {
-    HideOption(&options->bundle_adjustment->arael->gpu);
-  }
-
-  connect(backend_combo,
-          QOverload<int>::of(&QComboBox::currentIndexChanged),
-          [this, options, backend_combo](int idx) {
-            const bool is_arael = static_cast<BundleAdjustmentBackend>(
-                                      backend_combo->itemData(idx).toInt()) ==
-                                  BundleAdjustmentBackend::ARAEL;
-            if (is_arael) {
-              ShowOption(&options->bundle_adjustment->arael->gpu);
-            } else {
-              HideOption(&options->bundle_adjustment->arael->gpu);
-            }
-          });
+#if defined(CASPAR_ENABLED) || defined(ARAEL_ENABLED)
+  ShowRowGroupsOfBackend(backend_combo, std::move(backend_sections));
 #endif
 
   QPushButton* run_button = new QPushButton(tr("Run"), this);

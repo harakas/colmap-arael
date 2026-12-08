@@ -305,6 +305,12 @@ void OptionsWidget::AddSection(const std::string& title) {
       label, grid_layout_->rowCount(), 0, 1, 2, Qt::AlignHCenter);
 }
 
+void OptionsWidget::SetOptionToolTip(void* option, const std::string& text) {
+  const auto& [label, widget] = option_rows_.at(option);
+  label->setToolTip(QString::fromStdString(text));
+  widget->setToolTip(QString::fromStdString(text));
+}
+
 int OptionsWidget::AddRowGroup(const std::function<void()>& add_rows) {
   const int first_row = grid_layout_->rowCount();
   add_rows();
