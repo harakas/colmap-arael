@@ -110,15 +110,6 @@ int RunAutomaticReconstructor(int argc, char** argv) {
   options.AddDefaultOption("gpu_index", &reconstruction_options.gpu_index);
   options.AddDefaultOption(
       "Mapper.ba_backend", &ba_backend, "{ceres, caspar, arael}");
-#ifdef ARAEL_ENABLED
-  options.AddDefaultEnumOption("Mapper.ba_arael_gpu",
-                               &reconstruction_options.ba_arael_gpu,
-                               AraelGpuToString,
-                               AraelGpuFromString,
-                               "{" + VectorToCSV(AraelGpuStrings()) + "}");
-  options.AddDefaultOption("Mapper.ba_arael_gpu_index",
-                           &reconstruction_options.ba_arael_gpu_index);
-#endif
 
   // Every Mapper.* option is accepted, with the data type and quality
   // presets as its defaults: a lenient first pass reads the two preset
@@ -159,6 +150,13 @@ int RunAutomaticReconstructor(int argc, char** argv) {
     return EXIT_FAILURE;
   }
   reconstruction_options.mapper_options = options.mapper;
+#ifdef ARAEL_ENABLED
+  // --BundleAdjustmentArael.gpu and .gpu_index choose the arael GPU of
+  // every mapper.
+  reconstruction_options.ba_arael_gpu = options.mapper->ba_arael->gpu;
+  reconstruction_options.ba_arael_gpu_index =
+      options.mapper->ba_arael->gpu_index;
+#endif
 
   if (!image_list_path.empty()) {
     reconstruction_options.image_names = ReadTextFileLines(image_list_path);

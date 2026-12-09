@@ -83,8 +83,8 @@ colmap global_mapper ... --GlobalMapper.ba_backend CERES
 ```
 
 `automatic_reconstructor`'s backend applies to whichever mapper it runs,
-and so does its arael GPU (`--Mapper.ba_arael_gpu`,
-`--Mapper.ba_arael_gpu_index`; default `NONE`, the host).
+and so does its arael GPU (`--BundleAdjustmentArael.gpu`,
+`--BundleAdjustmentArael.gpu_index`; default `NONE`, the host).
 
 In the GUI, the backend selectors (automatic reconstruction, bundle
 adjustment, the mapper's local and global backend, the global mapper's
@@ -498,8 +498,9 @@ median 0.00, the same number of images on 74 of the 76 runs.
   every test (`.github/workflows/build-arael.yml`).
 - The GUI: the global mapper's backend selector; per-backend sections,
   each with its thread count, in the bundle adjustment dialog; arael's
-  GPU in automatic reconstruction (also `automatic_reconstructor
-  --Mapper.ba_arael_gpu`); hover texts for the mapper's GPU options.
+  GPU in automatic reconstruction, which `automatic_reconstructor`
+  applies to the global mapper too; hover texts for the mapper's GPU
+  options.
 - Fixes: the automatic reconstructor dropped the log level and did not
   pass its backend to the global mapper; the structure-less
   registration's pose refinement ignored the backend; a project file
