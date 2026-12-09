@@ -2,6 +2,8 @@
 
 #include "colmap/exe/sfm.h"
 
+#include "colmap/controllers/global_pipeline.h"
+#include "colmap/controllers/option_manager.h"
 #include "colmap/scene/database.h"
 #include "colmap/scene/reconstruction_matchers.h"
 #include "colmap/scene/synthetic.h"
@@ -207,6 +209,69 @@ TEST(IncrementalMapper, DiscardsInterruptBeforeInitialPair) {
   EXPECT_EQ(reconstruction_manager->Size(), 0);
   EXPECT_FALSE(ExistsDir(output_path / "0"));
 }
+
+#ifdef ARAEL_ENABLED
+// automatic_reconstructor's --BundleAdjustmentArael.gpu and .gpu_index
+// reach both mappers. AUTO solves on the host on a machine without a GPU.
+TEST(AutomaticReconstructor, AraelGpuFromCommandLine) {
+  const auto test_path = CreateTestDir();
+  const auto workspace_path = test_path / "workspace";
+  const auto image_path = test_path / "images";
+  CreateDirIfNotExists(workspace_path);
+  CreateDirIfNotExists(image_path);
+  {
+    Reconstruction gt_reconstruction;
+    SyntheticDatasetOptions synthetic_options;
+    synthetic_options.num_rigs = 5;
+    synthetic_options.num_cameras_per_rig = 1;
+    synthetic_options.num_frames_per_rig = 1;
+    synthetic_options.num_points3D = 200;
+    auto database = Database::Open(workspace_path / "database.db");
+    SynthesizeDataset(synthetic_options, &gt_reconstruction, database.get());
+  }
+
+  std::vector<std::string> args = {"automatic_reconstructor",
+                                   "--workspace_path",
+                                   workspace_path.string(),
+                                   "--image_path",
+                                   image_path.string(),
+                                   "--extraction",
+                                   "0",
+                                   "--matching",
+                                   "0",
+                                   "--dense",
+                                   "0",
+                                   "--use_gpu",
+                                   "0",
+                                   "--random_seed",
+                                   "1",
+                                   "--mapper",
+                                   "global",
+                                   "--Mapper.ba_backend",
+                                   "arael",
+                                   "--BundleAdjustmentArael.gpu",
+                                   "AUTO",
+                                   "--BundleAdjustmentArael.gpu_index",
+                                   "1"};
+  std::vector<char*> argv;
+  for (std::string& arg : args) {
+    argv.push_back(arg.data());
+  }
+  ASSERT_EQ(
+      RunAutomaticReconstructor(static_cast<int>(argv.size()), argv.data()),
+      EXIT_SUCCESS);
+
+  OptionManager ran_with;
+  ran_with.AddAllOptions();
+  ASSERT_TRUE(ran_with.Read(workspace_path / "sparse" / "project.ini"));
+  EXPECT_EQ(ran_with.bundle_adjustment->arael->gpu, AraelGpu::AUTO);
+  EXPECT_EQ(ran_with.bundle_adjustment->arael->gpu_index, 1);
+  EXPECT_EQ(ran_with.global_mapper->mapper.bundle_adjustment.arael->gpu,
+            AraelGpu::AUTO);
+  EXPECT_EQ(ran_with.global_mapper->mapper.bundle_adjustment.arael->gpu_index,
+            1);
+}
+#endif
 
 }  // namespace
 }  // namespace colmap
