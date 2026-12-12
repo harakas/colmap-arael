@@ -20,6 +20,12 @@ edition = "2024"
 [package.metadata.arael]
 interfaces = ["cxx"]
 
+# Roots built only with a feature: the export gates their part of capi/ on
+# the capi crate's feature of the same name, and the CMake build takes the
+# features in ARAEL_FEATURES (COLMAP's ARAEL_F32 sets it).
+[package.metadata.arael.root-features]
+BaProblemF32 = "f32"
+
 [dependencies]
 arael = { workspace = true }
 serde = { version = "1", features = ["derive"] }
@@ -28,6 +34,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 
 [features]
+# The single-precision model, BaProblemF32
+# (BundleAdjustmentArael.precision F32).
+f32 = []
 # The GPU routes of the replay example (examples/replay.rs).
 gpu-cuda = ["arael/gpu-cuda"]
 gpu-hip = ["arael/gpu-hip"]

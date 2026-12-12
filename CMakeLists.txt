@@ -63,6 +63,7 @@ option(ARAEL_ENABLED "Whether to enable the arael bundle adjustment backend" OFF
 if(ARAEL_ENABLED)
     add_compile_definitions(ARAEL_ENABLED)
 endif()
+option(ARAEL_F32 "Whether the arael backend includes its single-precision model (BundleAdjustmentArael.precision F32)" OFF)
 
 # Disables default features, as we specify each required feature manually below.
 list(APPEND VCPKG_MANIFEST_FEATURES "core")

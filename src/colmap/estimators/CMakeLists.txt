@@ -59,7 +59,18 @@ endif()
 
 if(ARAEL_ENABLED)
     # The arael model crate: cargo builds its C library, the generated
-    # C++ headers wrap it. Needs a Rust toolchain.
+    # C++ headers wrap it. Needs a Rust toolchain. The single-precision
+    # model is a feature of the crate, built only with ARAEL_F32: a second
+    # model costs a second expansion at compile time.
+    if(ARAEL_F32)
+        set(ARAEL_FEATURES "f32" CACHE STRING "Roots of the arael interface built on request (set by ARAEL_F32)" FORCE)
+        # Only the adjuster sees the model: the option does not rebuild
+        # the rest (AraelF32Available tells others).
+        set_source_files_properties(bundle_adjustment_arael.cc PROPERTIES
+            COMPILE_DEFINITIONS ARAEL_F32_ENABLED)
+    else()
+        set(ARAEL_FEATURES "" CACHE STRING "Roots of the arael interface built on request (set by ARAEL_F32)" FORCE)
+    endif()
     add_subdirectory(arael/cxx)
     # The cargo-built library is an imported target, which cannot be
     # exported. Wrap it in an interface library that links the imported

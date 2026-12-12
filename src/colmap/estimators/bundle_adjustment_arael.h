@@ -66,6 +66,10 @@ MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGpu, 0, NONE, AUTO, CUDA, HIP, METAL, CPU);
 // value, about 48 bits, in f32 arithmetic).
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGpuWide, 0, DEFAULT, F64, DF32);
 
+// The model's scalar: F64, or F32 with the parameters, the data and the
+// derivatives in f32 and each residual's value computed in f64.
+MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelPrecision, 0, F64, F32);
+
 // arael-specific bundle adjustment options.
 struct AraelBundleAdjustmentOptions {
   // arael's damping and termination preset. Bundle adjustment starts
@@ -87,9 +91,11 @@ struct AraelBundleAdjustmentOptions {
   AraelGauge gauge = AraelGauge::FREE;
 
   // The damping LM never goes below. A non-positive value keeps the
-  // preset's, which is no floor, and with a FREE gauge sets the Ceres
-  // backend's, 1e-8 (its max_trust_region_radius of 1e8): a free gauge
-  // needs one.
+  // preset's (no floor in the f64 model, the f32 epsilon in the f32
+  // model), and with a FREE gauge sets the Ceres backend's, 1e-8 (its
+  // max_trust_region_radius of 1e8): a free gauge needs one. With a FREE
+  // gauge the f32 model (precision) takes 1e-5, since an f32
+  // factorization does not resolve 1e-8.
   double lambda_floor = -1.0;
 
   // Maximum number of LM iterations.
@@ -128,6 +134,14 @@ struct AraelBundleAdjustmentOptions {
   // or the envelope (banded) route.
   AraelRouteMode block_supernodal = AraelRouteMode::AUTO;
   AraelRouteMode envelope = AraelRouteMode::AUTO;
+
+  // The model's scalar. F32 halves the model's memory, and a GPU runs the
+  // assembly, the reduction and the factorization in f32 arithmetic. The
+  // result has the precision of f32 parameters. Experimental: a problem
+  // with a badly conditioned reduced system costs an f32 solve failed
+  // factorizations that an f64 solve does not have. F32 needs a build with
+  // ARAEL_F32 (AraelF32Available); without it a solve throws.
+  AraelPrecision precision = AraelPrecision::F64;
 
   // Factor the reduced system in single precision and refine each damped
   // solve against it (arael's mixed precision), at most max_refinements
@@ -189,6 +203,10 @@ struct AraelGpuDevice {
 // AraelGpu::AUTO solves on first; empty without one. Asked once per
 // process. arael's CPU device is not among them.
 const std::vector<AraelGpuDevice>& AraelAvailableGpus();
+
+// Whether the build has the single-precision model (ARAEL_F32), which
+// AraelBundleAdjustmentOptions::precision F32 needs.
+bool AraelF32Available();
 
 // The arael bundle adjuster. It leaves the gauge free or holds it
 // (AraelBundleAdjustmentOptions::gauge). As the Ceres backend's, with

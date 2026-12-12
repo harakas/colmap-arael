@@ -815,6 +815,11 @@ void OptionManager::AddBundleAdjustmentOptions() {
                        AraelRouteModeToString,
                        AraelRouteModeFromString,
                        EnumHelpText(AraelRouteModeStrings()));
+  AddDefaultEnumOption("BundleAdjustmentArael.precision",
+                       &bundle_adjustment->arael->precision,
+                       AraelPrecisionToString,
+                       AraelPrecisionFromString,
+                       EnumHelpText(AraelPrecisionStrings()));
   AddDefaultOption("BundleAdjustmentArael.mixed_precision",
                    &bundle_adjustment->arael->mixed_precision);
   AddDefaultOption("BundleAdjustmentArael.max_refinements",

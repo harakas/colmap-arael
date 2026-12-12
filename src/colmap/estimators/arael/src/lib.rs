@@ -302,7 +302,11 @@ fn equirectangular(p: vect3sym, width: E, px: vect2sym) -> vect2sym {
 /// the given `model` (see [`Cam::model`]) and projection test `check`
 /// (see [`Cam::check`]) with focal lengths `fx, fy`, principal point
 /// `pp` and extra parameters `e0` to `e11`, against the observed pixel
-/// `px`; zero where the model cannot project `p`.
+/// `px`; zero where the model cannot project `p`. The residual's value is
+/// computed in the root's wide scalar (`with_wide`): f64 in the f32 model
+/// ([`BaProblemF32`]), where a projected pixel of a thousand or more would
+/// otherwise round at a tenth of a milli-pixel. In the f64 model the scope
+/// changes nothing.
 #[arael::function]
 fn project(p: vect3sym, model: E, check: E, fx: E, fy: E, pp: vect2sym,
            e0: E, e1: E, e2: E, e3: E, e4: E, e5: E, e6: E, e7: E, e8: E, e9: E, e10: E,
@@ -343,7 +347,8 @@ fn project(p: vect3sym, model: E, check: E, fx: E, fy: E, pp: vect2sym,
         _ => (equirectangular(p, e0, px), e0 / 6.283185307179586, e1,
               vect2sym::from_components(px.x, 0.5 * e1)),
     };
-    [branch(ok, su * d.x + c.x - px.x, 0.0), branch(ok, sv * d.y + c.y - px.y, 0.0)]
+    [branch(ok, with_wide(su * d.x + c.x - px.x), 0.0),
+     branch(ok, with_wide(sv * d.y + c.y - px.y), 0.0)]
 }
 
 // ---------------------------------------------------------------------------
@@ -612,7 +617,7 @@ pub struct RigFixedObservation<T: Float> {
     let t = vect3sym::from_components(pose.tx, pose.ty, pose.tz);
     let r = positionprior.sqrt_info
         * (positionprior.prior + pose.rot.rotation_matrix().transpose() * t);
-    [r.x, r.y, r.z]
+    [with_wide(r.x), with_wide(r.y), with_wide(r.z)]
 }))]
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct PositionPrior<T: Float> {
@@ -631,7 +636,7 @@ pub struct PositionPrior<T: Float> {
     let t_rig = t + cam.rot.rotation_matrix().transpose() * cam.t;
     let r = rigpositionprior.sqrt_info
         * (rigpositionprior.prior + pose.rot.rotation_matrix().transpose() * t_rig);
-    [r.x, r.y, r.z]
+    [with_wide(r.x), with_wide(r.y), with_wide(r.z)]
 }))]
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct RigPositionPrior<T: Float> {
@@ -673,4 +678,34 @@ pub struct BaProblem {
     pub prior_loss: u32,
     /// Squared scale of the position priors' loss.
     pub prior_k2: f64,
+}
+
+/// [`BaProblem`] in single precision: the parameters, the data and the
+/// derivatives in f32, each residual's value computed in f64. It takes
+/// half the memory, and a GPU runs its assembly, reduction and
+/// factorization in f32 arithmetic. The result has the precision of f32
+/// parameters. Built with the crate's `f32` feature only: a second root
+/// costs a second expansion of the model at compile time.
+#[cfg(feature = "f32")]
+#[arael::model]
+#[arael(root, f32, marginalize(points))]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct BaProblemF32 {
+    pub poses: refs::Vec<Pose<f32>>,
+    pub points: refs::Vec<Point<f32>>,
+    pub cams: refs::Vec<Cam<f32>>,
+    pub rig_cams: refs::Vec<RigCam<f32>>,
+    pub fixed_images: refs::Vec<FixedImage<f32>>,
+    pub rig_fixed_images: refs::Vec<RigFixedImage<f32>>,
+    pub rig_priors: refs::Vec<RigPositionPrior<f32>>,
+    /// COLMAP's loss function type for this solve.
+    pub loss: u32,
+    /// Squared loss scale, Ceres' `b = a * a`.
+    pub k2: f32,
+    /// Multiplier on the loss, COLMAP's loss function weight.
+    pub w: f32,
+    /// The position priors' loss function type, as `loss`.
+    pub prior_loss: u32,
+    /// Squared scale of the position priors' loss.
+    pub prior_k2: f32,
 }
