@@ -501,6 +501,15 @@ median 0.00, the same number of images on 74 of the 76 runs.
   GPU in automatic reconstruction, which `automatic_reconstructor`
   applies to the global mapper too; hover texts for the mapper's GPU
   options.
+- The incremental mapper's registration of an image, for every backend:
+  the pose solver that also estimates the focal length keeps it within
+  `Mapper.min_focal_length_ratio` and `Mapper.max_focal_length_ratio`
+  times the larger image side (0.1 and 10), and an image whose focal
+  length the registration leaves outside them is not registered and
+  stays a candidate. Upstream's solver is unbounded: against a weak
+  start it registers cameras with a focal length thousands of image
+  sizes long, far from the scene, which the frame filter does not
+  remove below 20 frames.
 - Fixes: the automatic reconstructor dropped the log level and did not
   pass its backend to the global mapper; the structure-less
   registration's pose refinement ignored the backend; a project file

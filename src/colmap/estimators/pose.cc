@@ -38,10 +38,16 @@ bool EstimateAbsolutePose(const AbsolutePoseEstimationOptions& options,
     }
     const span<const size_t> focal_length_idxs = camera->FocalLengthIdxs();
     const bool share_focal_length = focal_length_idxs.size() == 1;
+    const double max_image_size =
+        static_cast<double>(std::max(camera->width, camera->height));
+    const double min_focal_length =
+        options.min_focal_length_ratio * max_image_size;
+    const double max_focal_length =
+        options.max_focal_length_ratio * max_image_size;
     LORANSAC<P4PFEstimator, P4PFEstimator> ransac(
         options.ransac_options,
-        P4PFEstimator(share_focal_length),
-        P4PFEstimator(share_focal_length));
+        P4PFEstimator(share_focal_length, min_focal_length, max_focal_length),
+        P4PFEstimator(share_focal_length, min_focal_length, max_focal_length));
     auto report = ransac.Estimate(points2D_centered, points3D);
     if (report.success) {
       *cam_from_world = report.model.cam_from_world;

@@ -260,6 +260,17 @@ void BindAbsolutePoseEstimator(py::module& m) {
   PyEstimationOptions.def(py::init<>())
       .def_readwrite("estimate_focal_length",
                      &AbsolutePoseEstimationOptions::estimate_focal_length)
+      .def_readwrite(
+          "min_focal_length_ratio",
+          &AbsolutePoseEstimationOptions::min_focal_length_ratio,
+          "Lower bound of the estimated focal length, as a ratio of the "
+          "larger image side. Pose candidates with a focal length outside "
+          "the bounds are discarded.")
+      .def_readwrite(
+          "max_focal_length_ratio",
+          &AbsolutePoseEstimationOptions::max_focal_length_ratio,
+          "Upper bound of the estimated focal length, as a ratio of the "
+          "larger image side.")
       .def_readwrite("ransac", &AbsolutePoseEstimationOptions::ransac_options);
   MakeDataclass(PyEstimationOptions);
 

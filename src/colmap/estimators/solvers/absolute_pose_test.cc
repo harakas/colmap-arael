@@ -10,6 +10,9 @@
 #include "colmap/sensor/models.h"
 #include "colmap/util/eigen_alignment.h"
 
+#include <algorithm>
+#include <utility>
+
 #include <Eigen/Core>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -299,6 +302,115 @@ TEST(AbsolutePose, P4PFRefine) {
   EXPECT_THAT(model.cam_from_world,
               Rigid3dEq(model_before_focal.cam_from_world));
   EXPECT_EQ(model.focal_lengths, model_before_focal.focal_lengths);
+}
+
+TEST(AbsolutePose, P4PFFocalLengthBounds) {
+  const std::vector<Eigen::Vector3d> points3D = {
+      Eigen::Vector3d(1, 1, 1),
+      Eigen::Vector3d(0, 1, 1),
+      Eigen::Vector3d(3, 1.0, 4),
+      Eigen::Vector3d(3, 1.1, 4),
+      Eigen::Vector3d(3, 1.2, 4),
+      Eigen::Vector3d(3, 1.3, 4),
+      Eigen::Vector3d(3, 1.4, 4),
+      Eigen::Vector3d(2, 1, 7),
+  };
+
+  const Rigid3d expected_cam_from_world(
+      Eigen::Quaterniond(1, 0.3, 0.1, 0.05).normalized(),
+      Eigen::Vector3d(0.5, -0.2, 0.1));
+  const double kFocalLength = 6;
+
+  std::vector<P4PFEstimator::X_t> points2D;
+  for (size_t i = 0; i < points3D.size(); ++i) {
+    points2D.push_back(kFocalLength *
+                       (expected_cam_from_world * points3D[i]).hnormalized());
+  }
+  const std::vector<P4PFEstimator::X_t> min_points2D(points2D.begin(),
+                                                     points2D.begin() + 4);
+  const std::vector<P4PFEstimator::Y_t> min_points3D(points3D.begin(),
+                                                     points3D.begin() + 4);
+
+  const auto has_true_focal_length = [&](const P4PFEstimator::M_t& model) {
+    return std::abs(model.focal_lengths.x() - kFocalLength) < 1e-3;
+  };
+
+  // Bounds around the true focal length keep the true solution, and every
+  // solution is inside them.
+  {
+    const P4PFEstimator estimator(/*share_focal_length=*/true, 3, 12);
+    std::vector<P4PFEstimator::M_t> models;
+    estimator.Estimate(min_points2D, min_points3D, &models);
+    EXPECT_TRUE(
+        std::any_of(models.begin(), models.end(), has_true_focal_length));
+    for (const auto& model : models) {
+      EXPECT_GE(model.focal_lengths.minCoeff(), 3);
+      EXPECT_LE(model.focal_lengths.maxCoeff(), 12);
+    }
+  }
+
+  // Bounds that exclude the true focal length discard the true solution.
+  for (const auto& [min_focal_length, max_focal_length] :
+       {std::make_pair(8.0, 100.0), std::make_pair(0.1, 4.0)}) {
+    const P4PFEstimator estimator(
+        /*share_focal_length=*/true, min_focal_length, max_focal_length);
+    std::vector<P4PFEstimator::M_t> models;
+    estimator.Estimate(min_points2D, min_points3D, &models);
+    EXPECT_TRUE(
+        std::none_of(models.begin(), models.end(), has_true_focal_length));
+    for (const auto& model : models) {
+      EXPECT_GE(model.focal_lengths.minCoeff(), min_focal_length);
+      EXPECT_LE(model.focal_lengths.maxCoeff(), max_focal_length);
+    }
+
+    // RANSAC with the bounded estimators never returns a model outside them.
+    RANSACOptions options;
+    options.max_error = 1e-5;
+    LORANSAC<P4PFEstimator, P4PFEstimator> ransac(
+        options, estimator, estimator);
+    const auto report = ransac.Estimate(points2D, points3D);
+    if (report.success) {
+      EXPECT_GE(report.model.focal_lengths.minCoeff(), min_focal_length);
+      EXPECT_LE(report.model.focal_lengths.maxCoeff(), max_focal_length);
+    }
+  }
+
+  // Refine() starts inside the bounds and converges to the true focal length.
+  // It fails and leaves the model unchanged if that is outside the bounds.
+  P4PFEstimator::M_t model;
+  model.cam_from_world = expected_cam_from_world;
+  model.focal_lengths = Eigen::Vector2d(1.5 * kFocalLength, 1.5 * kFocalLength);
+  const P4PFEstimator::M_t model_before = model;
+  EXPECT_FALSE(P4PFEstimator(/*share_focal_length=*/true, 8, 100)
+                   .Refine(points2D, points3D, &model));
+  EXPECT_THAT(model.cam_from_world, Rigid3dEq(model_before.cam_from_world));
+  EXPECT_EQ(model.focal_lengths, model_before.focal_lengths);
+  EXPECT_TRUE(P4PFEstimator(/*share_focal_length=*/true, 3, 12)
+                  .Refine(points2D, points3D, &model));
+  EXPECT_TRUE(has_true_focal_length(model));
+
+  // The bounds apply to both focal lengths of a model with separate ones.
+  {
+    const Eigen::Vector2d focal_lengths(6, 4);
+    std::vector<P4PFEstimator::X_t> separate_points2D;
+    for (size_t i = 0; i < points3D.size(); ++i) {
+      separate_points2D.push_back(focal_lengths.cwiseProduct(
+          (expected_cam_from_world * points3D[i]).hnormalized()));
+    }
+    P4PFEstimator::M_t separate_model;
+    separate_model.cam_from_world = expected_cam_from_world;
+    separate_model.focal_lengths = Eigen::Vector2d(6.5, 5.5);
+    // The y focal length converges to 4, below the lower bound of 5.
+    EXPECT_FALSE(P4PFEstimator(/*share_focal_length=*/false, 5, 12)
+                     .Refine(separate_points2D, points3D, &separate_model));
+    EXPECT_TRUE(P4PFEstimator(/*share_focal_length=*/false, 3, 12)
+                    .Refine(separate_points2D, points3D, &separate_model));
+    EXPECT_TRUE(separate_model.focal_lengths.isApprox(focal_lengths, 1e-6));
+  }
+
+  // Invalid bounds.
+  EXPECT_ANY_THROW(P4PFEstimator(/*share_focal_length=*/true, -1, 10));
+  EXPECT_ANY_THROW(P4PFEstimator(/*share_focal_length=*/true, 10, 5));
 }
 
 TEST(AbsolutePose, P3PRefine) {

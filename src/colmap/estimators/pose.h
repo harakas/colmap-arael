@@ -21,6 +21,12 @@ struct AbsolutePoseEstimationOptions {
   // Whether to estimate the focal length.
   bool estimate_focal_length = false;
 
+  // Bounds of the estimated focal length, as ratios of the larger image
+  // side. Pose candidates with a focal length outside them are discarded.
+  // Only used if estimate_focal_length is true.
+  double min_focal_length_ratio = kDefaultMinFocalLengthRatio;
+  double max_focal_length_ratio = kDefaultMaxFocalLengthRatio;
+
   // Options used for P3P RANSAC.
   RANSACOptions ransac_options;
 
@@ -33,7 +39,11 @@ struct AbsolutePoseEstimationOptions {
     ransac_options.confidence = 0.99999;
   }
 
-  void Check() const { ransac_options.Check(); }
+  void Check() const {
+    THROW_CHECK_GE(min_focal_length_ratio, 0);
+    THROW_CHECK_GE(max_focal_length_ratio, min_focal_length_ratio);
+    ransac_options.Check();
+  }
 };
 
 struct AbsolutePoseRefinementOptions {
