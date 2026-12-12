@@ -6,6 +6,7 @@
 #include "colmap/util/eigen_alignment.h"
 #include "colmap/util/types.h"
 
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -104,7 +105,16 @@ class P4PFEstimator {
   // If share_focal_length is true, a single shared focal length is estimated
   // (suitable for single-focal camera models, e.g. SIMPLE_PINHOLE). Otherwise,
   // separate focal lengths for x and y are estimated (e.g. PINHOLE, OPENCV).
-  explicit P4PFEstimator(bool share_focal_length = true);
+  //
+  // min_focal_length and max_focal_length bound the focal length(s), in
+  // pixels: Estimate() discards solutions outside them and Refine() fails if
+  // the refined focal length(s) are outside them. Without bounds, a few
+  // correspondences on a weak structure can be explained by a focal length
+  // that is orders of magnitude off, with the camera far away from the scene.
+  explicit P4PFEstimator(
+      bool share_focal_length = true,
+      double min_focal_length = 0.0,
+      double max_focal_length = std::numeric_limits<double>::infinity());
 
   void Estimate(const std::vector<X_t>& points2D,
                 const std::vector<Y_t>& points3D,
@@ -124,7 +134,8 @@ class P4PFEstimator {
   // Returns true and overwrites *model with the refined estimate on success.
   // Returns false and leaves *model unchanged if fewer than kMinNumSamples
   // observations are given, if the initial focal length(s) are not positive,
-  // or if the solve fails.
+  // if the solve fails, or if the refined focal length(s) are outside the
+  // estimator's bounds.
   //
   // @param points2D  2D image feature observations, normalized by the
   //                  principal point.
@@ -135,7 +146,12 @@ class P4PFEstimator {
               M_t* model) const;
 
  private:
+  // Whether the model's focal length(s) are within the estimator's bounds.
+  bool HasFocalLengthsInBounds(const M_t& model) const;
+
   const bool share_focal_length_;
+  const double min_focal_length_;
+  const double max_focal_length_;
 };
 
 // Compute squared reprojection error in pixels.

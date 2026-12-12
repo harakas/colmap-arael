@@ -156,6 +156,59 @@ class IncrementalMapperLargeDatasetTest : public IncrementalMapperTest {
   }
 };
 
+// Three rigs with a camera each, so that after the initial pair at least one
+// camera has no registered image and the registration of its first image
+// estimates the focal length.
+class IncrementalMapperFocalLengthTest : public IncrementalMapperTest {
+ protected:
+  void SetUp() override {
+    synthetic_options_.num_rigs = 3;
+    IncrementalMapperTest::SetUp();
+  }
+
+  // The first candidate for registration whose camera no registered image
+  // uses.
+  image_t FindNextImageWithUnregisteredCamera() {
+    const auto& num_reg_images_per_camera = mapper_->NumRegImagesPerCamera();
+    for (const image_t image_id : mapper_->FindNextImages(options_)) {
+      const auto it = num_reg_images_per_camera.find(
+          reconstruction_->Image(image_id).CameraId());
+      if (it == num_reg_images_per_camera.end() || it->second == 0) {
+        return image_id;
+      }
+    }
+    return kInvalidImageId;
+  }
+
+  // Scales the image's observations around the principal point. They are
+  // then the observations of a camera with a focal length scaled by the same
+  // factor, at the same pose and with the same distortion.
+  void ScaleObservations(const image_t image_id, const double scale) {
+    Image& image = reconstruction_->Image(image_id);
+    const Eigen::Vector2d principal_point = image.CameraPtr()->PrincipalPoint();
+    for (point2D_t point2D_idx = 0; point2D_idx < image.NumPoints2D();
+         ++point2D_idx) {
+      Eigen::Vector2d& xy = image.Point2D(point2D_idx).xy;
+      xy = principal_point + scale * (xy - principal_point);
+    }
+  }
+
+  static double FocalLengthRatio(const Camera& camera) {
+    return camera.MeanFocalLength() / std::max(camera.width, camera.height);
+  }
+};
+
+// The same with prior focal lengths: an image is registered with P3P at the
+// prior and the pose refinement refines the focal length.
+class IncrementalMapperPriorFocalLengthTest
+    : public IncrementalMapperFocalLengthTest {
+ protected:
+  void SetUp() override {
+    synthetic_options_.camera_has_prior_focal_length = true;
+    IncrementalMapperFocalLengthTest::SetUp();
+  }
+};
+
 // Standalone test: needs to check state before BeginReconstruction.
 TEST(IncrementalMapper, GettersAfterBeginReconstruction) {
   auto database = Database::Open(kInMemorySqliteDatabasePath);
@@ -305,6 +358,101 @@ TEST_F(IncrementalMapperTest, FullPipeline) {
     max_track_length = std::max(max_track_length, point3D.track.Length());
   }
   EXPECT_GE(max_track_length, reconstruction_->NumRegImages());
+}
+
+TEST_F(IncrementalMapperPriorFocalLengthTest,
+       RegisterNextImageRejectsBogusFocalLength) {
+  FindAndRegisterInitialPair();
+  TriangulateInitialPair();
+
+  const image_t image_id = FindNextImageWithUnregisteredCamera();
+  ASSERT_NE(image_id, kInvalidImageId);
+  const Image& image = reconstruction_->Image(image_id);
+  const Camera& camera = *image.CameraPtr();
+  const double prior_ratio = FocalLengthRatio(camera);
+
+  // The image's observations are those of a focal length 5% above the prior.
+  // The pose solver takes the prior, the pose refinement then moves the focal
+  // length to the 5% longer one.
+  const double kScale = 1.05;
+  ScaleObservations(image_id, kScale);
+
+  // Thresholds between the prior and the refined focal length: the cameras of
+  // the registered images are fine, the refined camera is bogus. The image
+  // must not be registered and its camera must be left as it was.
+  IncrementalMapper::Options reject_options = options_;
+  reject_options.max_focal_length_ratio = 1.03 * prior_ratio;
+  const std::vector<double> prev_camera_params = camera.params;
+  EXPECT_FALSE(mapper_->RegisterNextImage(reject_options, image_id));
+  EXPECT_FALSE(IsFrameRegistered(image.FrameId()));
+  EXPECT_FALSE(image.HasPose());
+  EXPECT_EQ(camera.params, prev_camera_params);
+
+  // The same thresholds do not reject a registration that does not estimate
+  // the camera.
+  reject_options.abs_pose_refine_focal_length = false;
+  reject_options.abs_pose_refine_extra_params = false;
+  EXPECT_TRUE(mapper_->RegisterNextImage(reject_options, image_id));
+  EXPECT_TRUE(IsFrameRegistered(image.FrameId()));
+  EXPECT_EQ(camera.params, prev_camera_params);
+}
+
+TEST_F(IncrementalMapperPriorFocalLengthTest,
+       RegisterNextImageRefinesFocalLengthWithinThresholds) {
+  // The control of RegisterNextImageRejectsBogusFocalLength: with thresholds
+  // that admit the refined focal length the image registers with it.
+  FindAndRegisterInitialPair();
+  TriangulateInitialPair();
+
+  const image_t image_id = FindNextImageWithUnregisteredCamera();
+  ASSERT_NE(image_id, kInvalidImageId);
+  const Image& image = reconstruction_->Image(image_id);
+  const Camera& camera = *image.CameraPtr();
+  const double prior_ratio = FocalLengthRatio(camera);
+
+  const double kScale = 1.05;
+  ScaleObservations(image_id, kScale);
+
+  ASSERT_TRUE(mapper_->RegisterNextImage(options_, image_id));
+  EXPECT_TRUE(IsFrameRegistered(image.FrameId()));
+  EXPECT_NEAR(FocalLengthRatio(camera), kScale * prior_ratio, 1e-3);
+}
+
+TEST_F(IncrementalMapperFocalLengthTest,
+       RegisterNextImageBoundsEstimatedFocalLength) {
+  // Cameras without a prior focal length: the pose solver estimates it.
+  FindAndRegisterInitialPair();
+  TriangulateInitialPair();
+
+  const image_t image_id = FindNextImageWithUnregisteredCamera();
+  ASSERT_NE(image_id, kInvalidImageId);
+  const Image& image = reconstruction_->Image(image_id);
+  const Camera& camera = *image.CameraPtr();
+  const double true_ratio = FocalLengthRatio(camera);
+
+  // The image's observations are those of a focal length 3 times as long.
+  const double kScale = 3;
+  ScaleObservations(image_id, kScale);
+
+  // Thresholds between the two: the cameras of the registered images are
+  // fine, the focal length of the image's observations is outside. The pose
+  // solver discards the candidates with that focal length, and a candidate
+  // inside the thresholds that the pose refinement moves outside them is
+  // rejected. Either way the image is not registered and its camera does not
+  // keep a focal length outside the thresholds.
+  IncrementalMapper::Options bound_options = options_;
+  bound_options.max_focal_length_ratio = 2 * true_ratio;
+  const std::vector<double> prev_camera_params = camera.params;
+  EXPECT_FALSE(mapper_->RegisterNextImage(bound_options, image_id));
+  EXPECT_FALSE(IsFrameRegistered(image.FrameId()));
+  EXPECT_FALSE(image.HasPose());
+  EXPECT_LE(FocalLengthRatio(camera), bound_options.max_focal_length_ratio);
+
+  // With the default thresholds the image registers with the long focal
+  // length.
+  ASSERT_TRUE(mapper_->RegisterNextImage(options_, image_id));
+  EXPECT_TRUE(IsFrameRegistered(image.FrameId()));
+  EXPECT_NEAR(FocalLengthRatio(camera), kScale * true_ratio, 1e-2);
 }
 
 TEST_F(IncrementalMapperTest, FindLocalBundle) {

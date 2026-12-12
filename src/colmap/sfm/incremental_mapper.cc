@@ -334,6 +334,8 @@ bool IncrementalMapper::RegisterNextImage(const Options& options,
   abs_pose_options.ransac_options.min_inlier_ratio =
       options.abs_pose_min_inlier_ratio;
   abs_pose_options.ransac_options.random_seed = options.random_seed;
+  abs_pose_options.min_focal_length_ratio = options.min_focal_length_ratio;
+  abs_pose_options.max_focal_length_ratio = options.max_focal_length_ratio;
 
   AbsolutePoseRefinementOptions abs_pose_refinement_options;
   if (options.constant_cameras.count(image.CameraId()) > 0) {
@@ -400,6 +402,13 @@ bool IncrementalMapper::RegisterNextImage(const Options& options,
     }
   }
 
+  // The camera before this registration changes it, to put it back if the
+  // registration is rejected below.
+  const std::vector<double> prev_camera_params = camera.params;
+  const bool estimates_focal_length =
+      abs_pose_options.estimate_focal_length ||
+      abs_pose_refinement_options.refine_focal_length;
+
   size_t num_inliers;
   std::vector<char> inlier_mask;
   Rigid3d cam_from_world;
@@ -431,6 +440,27 @@ bool IncrementalMapper::RegisterNextImage(const Options& options,
                           &cam_from_world,
                           &camera)) {
     VLOG(2) << "Absolute pose refinement failed";
+    return false;
+  }
+
+  // Do not register an image whose focal length the estimation above left
+  // outside the bogus camera thresholds. Such a camera is usually far away
+  // from the scene, corrupts the points triangulated from it and the bundle
+  // adjustments that follow, and FilterFrames() removes it late, if at all.
+  // The image stays a candidate for another registration trial. The
+  // threshold for the extra parameters is left to FilterFrames().
+  if (estimates_focal_length &&
+      camera.HasBogusParams(options.min_focal_length_ratio,
+                            options.max_focal_length_ratio,
+                            std::numeric_limits<double>::max())) {
+    LOG(INFO) << StringPrintf(
+        "=> Rejecting image #%d: estimated focal length / image size %g is "
+        "outside [%g, %g]",
+        image_id,
+        camera.MeanFocalLength() / std::max(camera.width, camera.height),
+        options.min_focal_length_ratio,
+        options.max_focal_length_ratio);
+    camera.params = prev_camera_params;
     return false;
   }
 

@@ -8,6 +8,9 @@
 #include "colmap/math/random_eigen.h"
 #include "colmap/scene/synthetic.h"
 
+#include <algorithm>
+#include <utility>
+
 #include <gtest/gtest.h>
 
 namespace colmap {
@@ -95,6 +98,56 @@ TEST(EstimateAbsolutePose, EstimateFocalLength) {
   EXPECT_EQ(camera, problem.camera);
   EXPECT_EQ(num_inliers, problem.points2D.size());
   EXPECT_THAT(inlier_mask, testing::Each(testing::Eq(static_cast<char>(true))));
+}
+
+TEST(EstimateAbsolutePose, EstimateFocalLengthBounds) {
+  // The camera's focal length is 1280 for a larger image side of 1024, a
+  // ratio of 1.25.
+  const AbsolutePoseProblem problem = CreateAbsolutePoseTestData();
+  const double max_image_size =
+      std::max(problem.camera.width, problem.camera.height);
+  ASSERT_NEAR(problem.camera.FocalLength() / max_image_size, 1.25, 1e-6);
+
+  const auto estimate = [&problem](const double min_focal_length_ratio,
+                                   const double max_focal_length_ratio,
+                                   Camera* camera) {
+    AbsolutePoseEstimationOptions options;
+    options.estimate_focal_length = true;
+    options.min_focal_length_ratio = min_focal_length_ratio;
+    options.max_focal_length_ratio = max_focal_length_ratio;
+    Rigid3d cam_from_world;
+    size_t num_inliers = 0;
+    std::vector<char> inlier_mask;
+    *camera = problem.camera;
+    return EstimateAbsolutePose(options,
+                                problem.points2D,
+                                problem.points3D,
+                                &cam_from_world,
+                                camera,
+                                &num_inliers,
+                                &inlier_mask);
+  };
+
+  // Bounds that contain the true focal length.
+  Camera camera;
+  EXPECT_TRUE(estimate(1.0, 1.5, &camera));
+  EXPECT_NEAR(camera.FocalLength(), problem.camera.FocalLength(), 5);
+
+  // Bounds that exclude it: the estimation fails and leaves the camera
+  // unchanged, or it returns a focal length inside the bounds.
+  for (const auto& [min_ratio, max_ratio] :
+       {std::make_pair(2.0, 10.0), std::make_pair(0.1, 0.8)}) {
+    if (estimate(min_ratio, max_ratio, &camera)) {
+      EXPECT_GE(camera.FocalLength(), min_ratio * max_image_size);
+      EXPECT_LE(camera.FocalLength(), max_ratio * max_image_size);
+    } else {
+      EXPECT_EQ(camera, problem.camera);
+    }
+  }
+
+  // Invalid bounds.
+  EXPECT_ANY_THROW(estimate(-1.0, 10.0, &camera));
+  EXPECT_ANY_THROW(estimate(2.0, 1.0, &camera));
 }
 
 TEST(EstimateAbsolutePose, EstimateSeparateFocalLengths) {

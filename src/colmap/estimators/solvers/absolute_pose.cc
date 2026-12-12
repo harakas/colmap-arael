@@ -241,8 +241,20 @@ bool P3PEstimator::Refine(const std::vector<X_t>& points2D,
   return true;
 }
 
-P4PFEstimator::P4PFEstimator(bool share_focal_length)
-    : share_focal_length_(share_focal_length) {}
+P4PFEstimator::P4PFEstimator(bool share_focal_length,
+                             double min_focal_length,
+                             double max_focal_length)
+    : share_focal_length_(share_focal_length),
+      min_focal_length_(min_focal_length),
+      max_focal_length_(max_focal_length) {
+  THROW_CHECK_GE(min_focal_length_, 0);
+  THROW_CHECK_GE(max_focal_length_, min_focal_length_);
+}
+
+bool P4PFEstimator::HasFocalLengthsInBounds(const M_t& model) const {
+  return model.focal_lengths.minCoeff() >= min_focal_length_ &&
+         model.focal_lengths.maxCoeff() <= max_focal_length_;
+}
 
 void P4PFEstimator::Estimate(const std::vector<X_t>& points2D,
                              const std::vector<Y_t>& points3D,
@@ -274,10 +286,14 @@ void P4PFEstimator::Estimate(const std::vector<X_t>& points2D,
                               /*filter_solutions=*/true);
   }
 
-  models->resize(num_poses);
+  models->reserve(num_poses);
   for (int i = 0; i < num_poses; ++i) {
-    (*models)[i].cam_from_world = ConvertPoseLibPoseToRigid3d(poses[i]);
-    (*models)[i].focal_lengths = Eigen::Vector2d(focals_x[i], focals_y[i]);
+    M_t model;
+    model.cam_from_world = ConvertPoseLibPoseToRigid3d(poses[i]);
+    model.focal_lengths = Eigen::Vector2d(focals_x[i], focals_y[i]);
+    if (HasFocalLengthsInBounds(model)) {
+      models->push_back(std::move(model));
+    }
   }
 }
 
@@ -316,11 +332,17 @@ bool P4PFEstimator::Refine(const std::vector<X_t>& points2D,
       (!share_focal_length_ && model->focal_lengths.y() <= 0)) {
     return false;
   }
-  if (share_focal_length_) {
-    return RefinePnPFPoseWithTinySolver<true>(points2D, points3D, model);
-  } else {
-    return RefinePnPFPoseWithTinySolver<false>(points2D, points3D, model);
+  M_t refined_model = *model;
+  const bool success = share_focal_length_
+                           ? RefinePnPFPoseWithTinySolver<true>(
+                                 points2D, points3D, &refined_model)
+                           : RefinePnPFPoseWithTinySolver<false>(
+                                 points2D, points3D, &refined_model);
+  if (!success || !HasFocalLengthsInBounds(refined_model)) {
+    return false;
   }
+  *model = std::move(refined_model);
+  return true;
 }
 
 void ComputeSquaredReprojectionError(

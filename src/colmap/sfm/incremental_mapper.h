@@ -94,7 +94,10 @@ class IncrementalMapper {
     double ba_global_ignore_redundant_points3D_min_coverage_gain = 0.05;
 
     // Thresholds for bogus camera parameters. Images with bogus camera
-    // parameters are filtered and ignored in triangulation.
+    // parameters are filtered and ignored in triangulation. The focal length
+    // ratios also bound the focal length estimated when an image is
+    // registered, and an image whose estimated focal length is outside them
+    // is not registered.
     double min_focal_length_ratio = kDefaultMinFocalLengthRatio;
     double max_focal_length_ratio = kDefaultMaxFocalLengthRatio;
     double max_extra_param = kDefaultMaxExtraParam;
