@@ -9,3 +9,10 @@ fn the_model_has_a_device_form() {
     let problem = BaProblem::default();
     assert_eq!(LmProblemInternals::<f64>::device_unsupported(&problem), None);
 }
+
+#[cfg(feature = "f32")]
+#[test]
+fn the_f32_model_has_a_device_form() {
+    let problem = colmap_arael::BaProblemF32::default();
+    assert_eq!(LmProblemInternals::<f32>::device_unsupported(&problem), None);
+}

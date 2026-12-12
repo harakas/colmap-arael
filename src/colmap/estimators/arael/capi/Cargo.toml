@@ -17,3 +17,6 @@ gpu-cuda = ["arael/gpu-cuda"]
 gpu-hip = ["arael/gpu-hip"]
 gpu-metal = ["arael/gpu-metal"]
 gpu-cpu = ["arael/gpu-cpu"]
+# Roots built only with a feature of the model crate ([package.metadata.arael.root-features]).
+# BaProblemF32
+f32 = ["colmap-arael/f32"]

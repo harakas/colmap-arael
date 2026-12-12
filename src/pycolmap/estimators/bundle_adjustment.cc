@@ -458,6 +458,11 @@ void BindBundleAdjuster(py::module& m) {
                             .value("DF32", AraelGpuWide::DF32);
   AddStringToEnumConstructor(PyAraelGpuWide);
 
+  auto PyAraelPrecision = py::enum_<AraelPrecision>(m, "AraelPrecision")
+                              .value("F64", AraelPrecision::F64)
+                              .value("F32", AraelPrecision::F32);
+  AddStringToEnumConstructor(PyAraelPrecision);
+
   auto PyAraelDriver = py::enum_<AraelDriver>(m, "AraelDriver")
                            .value("PRESET", AraelDriver::PRESET)
                            .value("NIELSEN", AraelDriver::NIELSEN);
@@ -543,6 +548,13 @@ void BindBundleAdjuster(py::module& m) {
                          &AraelBAOpts::envelope,
                          "The envelope (banded) factorization of the reduced "
                          "system: by analysis, always, never.")
+          .def_readwrite("precision",
+                         &AraelBAOpts::precision,
+                         "The model's scalar: F64, or F32 with the "
+                         "parameters, the data and the derivatives in f32 and "
+                         "each residual's value computed in f64. F32 needs a "
+                         "build with the single-precision model "
+                         "(arael_f32_available).")
           .def_readwrite("mixed_precision",
                          &AraelBAOpts::mixed_precision,
                          "Factor the reduced system in single precision and "
@@ -611,6 +623,12 @@ void BindBundleAdjuster(py::module& m) {
       []() { return AraelAvailableGpus(); },
       "The machine's GPUs among the runtimes arael was built with, the one "
       "AraelGpu.AUTO solves on first; empty without one.");
+
+  m.def(
+      "arael_f32_available",
+      []() { return AraelF32Available(); },
+      "Whether the build has arael's single-precision model, which "
+      "AraelBundleAdjustmentOptions.precision F32 needs.");
 #endif
 
   // Solver-agnostic bundle adjustment options

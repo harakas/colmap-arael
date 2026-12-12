@@ -64,6 +64,8 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
       "ITERATIVE",
       "--BundleAdjustmentArael.ordering",
       "AMD",
+      "--BundleAdjustmentArael.precision",
+      "F32",
       "--Mapper.ba_local_gpu",
       "1",
   };
@@ -79,6 +81,7 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
             options.bundle_adjustment->arael.get());
   EXPECT_EQ(options.mapper->ba_arael->schur_solve, AraelSchurSolve::ITERATIVE);
   EXPECT_EQ(options.mapper->ba_arael->ordering, AraelOrdering::AMD);
+  EXPECT_EQ(options.mapper->ba_arael->precision, AraelPrecision::F32);
   EXPECT_TRUE(options.mapper->ba_local_gpu);
   const BundleAdjustmentOptions global =
       options.mapper->GlobalBundleAdjustment();

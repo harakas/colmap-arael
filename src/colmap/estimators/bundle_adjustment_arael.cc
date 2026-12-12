@@ -24,31 +24,44 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <arael/eigen.hpp>
 #include <ba_problem.hpp>
+#ifdef ARAEL_F32_ENABLED
+#include <ba_problem_f32.hpp>
+#endif
 
 namespace colmap {
 namespace {
 
-// The generated interface of the model.
-struct Model {
-  using Scalar = double;
-  using Problem = colmap_arael::BaProblem;
-  using Pose = colmap_arael::Pose;
-  using Point = colmap_arael::Point;
-  using PointRef = colmap_arael::PointRef;
-  using PositionPrior = colmap_arael::PositionPrior;
-  using RigPositionPrior = colmap_arael::RigPositionPrior;
-  using LmConfig = colmap_arael::LmConfig;
-  using SparseOptions = colmap_arael::SparseOptions;
-  using SolveResult = colmap_arael::SolveResult;
-  using SolveError = colmap_arael::SolveError;
-  using LmResult = colmap_arael::LmResult;
-};
+// The generated interface of one of the model's roots: the problem in f64
+// (BaProblem) or in f32 (BaProblemF32, AraelPrecision::F32; in a build
+// with ARAEL_F32). The two have the same classes.
+#define COLMAP_ARAEL_MODEL(NAME, NS, SCALAR, PROBLEM)            \
+  struct NAME {                                                  \
+    using Scalar = SCALAR;                                       \
+    using Problem = colmap_arael::NS::PROBLEM;                   \
+    using Pose = colmap_arael::NS::Pose;                         \
+    using Point = colmap_arael::NS::Point;                       \
+    using PointRef = colmap_arael::NS::PointRef;                 \
+    using PositionPrior = colmap_arael::NS::PositionPrior;       \
+    using RigPositionPrior = colmap_arael::NS::RigPositionPrior; \
+    using LmConfig = colmap_arael::NS::LmConfig;                 \
+    using LmIter = colmap_arael::NS::LmIter;                     \
+    using SparseOptions = colmap_arael::NS::SparseOptions;       \
+    using SolveResult = colmap_arael::NS::SolveResult;           \
+    using SolveError = colmap_arael::NS::SolveError;             \
+    using LmResult = colmap_arael::NS::LmResult;                 \
+  };
+COLMAP_ARAEL_MODEL(ModelF64, ba_problem, double, BaProblem)
+#ifdef ARAEL_F32_ENABLED
+COLMAP_ARAEL_MODEL(ModelF32, ba_problem_f32, float, BaProblemF32)
+#endif
+#undef COLMAP_ARAEL_MODEL
 
 // A rotation counts as its three tangent parameters.
 constexpr int kRotationDof = 3;
@@ -139,6 +152,8 @@ struct FixedGaugeWithThreePoints {
 // index in COLMAP's order.
 template <typename Cam>
 struct Extras {
+  // The model's scalar, double or float.
+  using Scalar = std::decay_t<decltype(std::declval<Cam>().fx())>;
   static constexpr size_t kNum = 12;
 #define COLMAP_ARAEL_EXTRAS(M) \
   M(e0) M(e1) M(e2) M(e3) M(e4) M(e5) M(e6) M(e7) M(e8) M(e9) M(e10) M(e11)
@@ -146,9 +161,9 @@ struct Extras {
 #define COLMAP_ARAEL_GET(e) &Cam::e,
 #define COLMAP_ARAEL_SET_OPTIMIZE(e) &Cam::set_##e##_optimize,
 #define COLMAP_ARAEL_OPTIMIZE(e) &Cam::e##_optimize,
-  static constexpr void (Cam::* kSet[kNum])(double) = {
+  static constexpr void (Cam::* kSet[kNum])(Scalar) = {
       COLMAP_ARAEL_EXTRAS(COLMAP_ARAEL_SET)};
-  static constexpr double (Cam::* kGet[kNum])() const = {
+  static constexpr Scalar (Cam::* kGet[kNum])() const = {
       COLMAP_ARAEL_EXTRAS(COLMAP_ARAEL_GET)};
   static constexpr void (Cam::* kSetOptimize[kNum])(bool) = {
       COLMAP_ARAEL_EXTRAS(COLMAP_ARAEL_SET_OPTIMIZE)};
@@ -190,6 +205,7 @@ void SetIntrinsicsOptimize(Cam cam,
 // them at 1 and 0, unused.
 template <typename Cam>
 void SetIntrinsics(Cam cam, const Camera& camera) {
+  using Scalar = typename Extras<Cam>::Scalar;
   const std::vector<double>& p = camera.params;
   const span<const size_t> focal = camera.FocalLengthIdxs();
   const span<const size_t> pp = camera.PrincipalPointIdxs();
@@ -199,18 +215,20 @@ void SetIntrinsics(Cam cam, const Camera& camera) {
   const uint32_t model = CheckSupportedCameraModel(camera);
   cam.set_model(model);
   cam.set_check(ProjectionCheck(model));
-  cam.set_fx(focal.empty() ? 1.0 : p[focal[0]]);
-  cam.set_fy(focal.empty() ? 1.0 : p[focal[focal.size() - 1]]);
+  cam.set_fx(static_cast<Scalar>(focal.empty() ? 1.0 : p[focal[0]]));
+  cam.set_fy(
+      static_cast<Scalar>(focal.empty() ? 1.0 : p[focal[focal.size() - 1]]));
   if (pp.empty()) {
-    cam.set_pp({0.0, 0.0});
+    cam.set_pp({Scalar(0), Scalar(0)});
   } else {
-    cam.set_pp({p[pp[0]], p[pp[1]]});
+    cam.set_pp({static_cast<Scalar>(p[pp[0]]), static_cast<Scalar>(p[pp[1]])});
   }
   for (size_t i = 0; i < extra.size(); ++i) {
-    (cam.*Extras<Cam>::kSet[i])(p[extra[i]]);
+    (cam.*Extras<Cam>::kSet[i])(static_cast<Scalar>(p[extra[i]]));
   }
   for (size_t i = 0; i < metadata.size(); ++i) {
-    (cam.*Extras<Cam>::kSet[extra.size() + i])(p[metadata[i]]);
+    (cam.*
+     Extras<Cam>::kSet[extra.size() + i])(static_cast<Scalar>(p[metadata[i]]));
   }
   SetIntrinsicsOptimize(cam, camera, false, false, false);
 }
@@ -288,7 +306,8 @@ struct AttemptObserver {
 };
 
 // The solver's observer, `user` an AttemptObserver: false stops the solve.
-bool ObserveAttempt(void* user, const colmap_arael::LmIter* iter) noexcept {
+template <typename LmIter>
+bool ObserveAttempt(void* user, const LmIter* iter) noexcept {
   AttemptObserver& observer = *static_cast<AttemptObserver*>(user);
   if (iter->factorization_failed) {
     ++observer.factorization_failures;
@@ -299,8 +318,10 @@ bool ObserveAttempt(void* user, const colmap_arael::LmIter* iter) noexcept {
            (*observer.check_if_stopped)());
 }
 
-Model::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options) {
-  using LmConfig = Model::LmConfig;
+template <typename M>
+typename M::LmConfig CreateLmConfig(
+    const AraelBundleAdjustmentOptions& options) {
+  using LmConfig = typename M::LmConfig;
   LmConfig config;
   switch (options.preset) {
     case AraelBundleAdjustmentPreset::DEFAULTS:
@@ -330,8 +351,12 @@ Model::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options) {
   if (options.lambda_floor > 0) {
     config.lambda_floor = options.lambda_floor;
   } else if (options.gauge == AraelGauge::FREE) {
-    // A free gauge needs a floor: the Ceres backend's.
-    config.lambda_floor = 1e-8;
+    // A free gauge needs a floor: the Ceres backend's for the f64 model.
+    // An f32 factorization does not resolve a damping that small against
+    // the diagonal and fails on the free directions, so the f32 model
+    // takes a higher one.
+    config.lambda_floor = static_cast<typename M::Scalar>(
+        std::is_same_v<typename M::Scalar, float> ? 1e-5 : 1e-8);
   }
   if (options.rel_precision > 0) {
     config.rel_precision = options.rel_precision;
@@ -424,33 +449,39 @@ const std::string g_case_tag =
 void SendAraelLogToColmap() {
   static std::once_flag once;
   std::call_once(once, [] {
-    colmap_arael::set_log_sink(
-        [](const arael::LogLevel level, const char* message) {
-          switch (level) {
-            case arael::LogLevel::Error:
-              LOG(ERROR) << "arael: " << message;
-              break;
-            case arael::LogLevel::Warn:
-              LOG(WARNING) << "arael: " << message;
-              break;
-            default:
-              LOG(INFO) << "arael: " << message;
-              break;
-          }
-        });
+    const auto sink = [](const arael::LogLevel level, const char* message) {
+      switch (level) {
+        case arael::LogLevel::Error:
+          LOG(ERROR) << "arael: " << message;
+          break;
+        case arael::LogLevel::Warn:
+          LOG(WARNING) << "arael: " << message;
+          break;
+        default:
+          LOG(INFO) << "arael: " << message;
+          break;
+      }
+    };
+    // Each root's interface has the setter.
+    colmap_arael::ba_problem::set_log_sink(sink);
+#ifdef ARAEL_F32_ENABLED
+    colmap_arael::ba_problem_f32::set_log_sink(sink);
+#endif
   });
 }
 
 // The machine's preferred GPU among the build's runtimes (AraelGpu::AUTO),
 // asked once per process; empty without one.
 const arael::option<arael::GpuInfo>& DetectedGpu() {
-  static const arael::option<arael::GpuInfo> gpu = colmap_arael::detect_gpu();
+  static const arael::option<arael::GpuInfo> gpu =
+      colmap_arael::ba_problem::detect_gpu();
   return gpu;
 }
 
-Model::SparseOptions CreateSparseOptions(
+template <typename M>
+typename M::SparseOptions CreateSparseOptions(
     const AraelBundleAdjustmentOptions& options) {
-  Model::SparseOptions sparse;
+  typename M::SparseOptions sparse;
   switch (options.schur_policy) {
     case AraelSchurPolicy::AUTO:
       sparse.schur = arael::SchurPolicy::Auto;
@@ -715,10 +746,10 @@ struct RestoreMetricGuard {
 // that is not its rig's reference, its pose within the rig, one point
 // per observed 3D point. Constant parameters are frozen by their
 // optimize flags.
+template <typename M>
 class AraelBundleAdjuster : public BundleAdjuster {
  public:
-  using M = Model;
-  using Scalar = M::Scalar;
+  using Scalar = typename M::Scalar;
 
   AraelBundleAdjuster(const BundleAdjustmentOptions& options,
                       const BundleAdjustmentConfig& config,
@@ -900,16 +931,16 @@ class AraelBundleAdjuster : public BundleAdjuster {
     const uint32_t pose_index = pose_it->second;
     parameterized_image_ids_.insert(image_id);
     if (camera.rig) {
-      M::RigPositionPrior prior = problem_.rig_priors().push();
+      typename M::RigPositionPrior prior = problem_.rig_priors().push();
       prior.set_pose(problem_.poses().ref_at(pose_index));
       prior.set_cam(problem_.rig_cams().ref_at(camera.index));
       prior.set_prior(arael::vect3<Scalar>::from_eigen(position));
       prior.set_sqrt_info(arael::matrix3<Scalar>::from_eigen(sqrt_info));
     } else {
-      M::Pose pose = problem_.poses()[pose_index];
+      typename M::Pose pose = problem_.poses()[pose_index];
       THROW_CHECK(!pose.has_prior())
           << "Duplicate position prior for image " << image_id;
-      M::PositionPrior prior = pose.make_prior();
+      typename M::PositionPrior prior = pose.make_prior();
       prior.set_prior(arael::vect3<Scalar>::from_eigen(position));
       prior.set_sqrt_info(arael::matrix3<Scalar>::from_eigen(sqrt_info));
     }
@@ -937,7 +968,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
                                 &summary->num_effective_parameters);
 
     const AraelBundleAdjustmentOptions& arael_options = *options_.arael;
-    M::LmConfig lm_config = CreateLmConfig(arael_options);
+    typename M::LmConfig lm_config = CreateLmConfig<M>(arael_options);
     // The per-phase timing goes into the report and the record; gather it
     // whenever either is written.
     if (options_.print_summary || VLOG_IS_ON(1) ||
@@ -951,10 +982,11 @@ class AraelBundleAdjuster : public BundleAdjuster {
     if (options_.check_if_stopped) {
       attempts.check_if_stopped = &options_.check_if_stopped;
     }
-    lm_config.observer = &ObserveAttempt;
+    lm_config.observer = &ObserveAttempt<typename M::LmIter>;
     lm_config.observer_user = &attempts;
 
-    M::SparseOptions sparse_options = CreateSparseOptions(arael_options);
+    typename M::SparseOptions sparse_options =
+        CreateSparseOptions<M>(arael_options);
     if (sparse_options.schur == arael::SchurPolicy::Force &&
         !HasVariablePoint()) {
       // A forced reduction with nothing to eliminate is an error in
@@ -977,7 +1009,11 @@ class AraelBundleAdjuster : public BundleAdjuster {
           const std::string settings =
               case_path.substr(0, case_path.size() - 5) + ".solve.json";
           std::ofstream out(settings);
-          out << "{\"lm\": " << JsonLmConfig(lm_config)
+          out << "{\"precision\": "
+              << JsonQuoted(arael_options.precision == AraelPrecision::F32
+                                ? "f32"
+                                : "f64")
+              << ", \"lm\": " << JsonLmConfig(lm_config)
               << ", \"sparse\": " << JsonSparseOptions(sparse_options)
               << ", \"record\": " << summary->JsonRecord() << "}\n";
           g_cases_kept += 1;
@@ -1016,7 +1052,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
       }
     }
 
-    M::SolveResult result = M::SolveResult::err({});
+    typename M::SolveResult result = M::SolveResult::err({});
     try {
       const auto solve_start = std::chrono::steady_clock::now();
       result = problem_.solve_sparse(lm_config, sparse_options);
@@ -1031,7 +1067,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
 
     if (result.is_err()) {
-      const M::SolveError& error = result.error();
+      const typename M::SolveError& error = result.error();
       if (error.failure.kind == arael::SolveFailureKind::SolverUnavailable) {
         // The options ask for what this build or this GPU cannot do: an
         // error of the configuration, as a backend that is not compiled in.
@@ -1057,7 +1093,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
       return finish();
     }
 
-    const M::LmResult& lm_result = result.value();
+    const typename M::LmResult& lm_result = result.value();
     if (const arael::option<arael::SchurPlan> plan = lm_result.plan()) {
       summary->linear_solver = DescribePlan(*plan, arael_options);
     }
@@ -1227,7 +1263,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
   // variable until parameterized.
   uint32_t AddPose(const Rigid3d& rig_from_world) {
     const uint32_t index = problem_.poses().size();
-    M::Pose pose = problem_.poses().push();
+    typename M::Pose pose = problem_.poses().push();
     pose.set_rot(arael::quatern<Scalar>::from_eigen(
         Eigen::Quaterniond(rig_from_world.rotation()).normalized()));
     pose.set_tx(rig_from_world.translation().x());
@@ -1261,7 +1297,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
   // filled in a few calls: the points with their positions, then per
   // image (and per fixed image) its observations' points and pixels.
   void AddPointsAndObservations() {
-    using PointRef = M::PointRef;
+    using PointRef = typename M::PointRef;
     auto points = problem_.points();
     const auto np = static_cast<uint32_t>(point_pos_.size());
     const uint32_t first = points.push_many(np);
@@ -1280,7 +1316,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
       THROW_CHECK(obs.set_px(at, obs_px_.data() + begin, n));
     };
     for (const PendingImage& p : pending_images_) {
-      M::Pose pose = problem_.poses()[p.pose];
+      typename M::Pose pose = problem_.poses()[p.pose];
       if (p.rig) {
         fill(pose.rig_images()[p.slot].obs(), p.begin, p.end);
       } else {
@@ -1362,7 +1398,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
                              AddPose(image.FramePtr()->RigFromWorld()))
                     .first;
     }
-    M::Pose pose = problem_.poses()[pose_it->second];
+    typename M::Pose pose = problem_.poses()[pose_it->second];
 
     num_observations_ += observations.size();
     parameterized_camera_ids_.insert(image.CameraId());
@@ -1510,7 +1546,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
         const bool variable =
             options_.refine_rig_from_world &&
             !config_.HasConstantRigFromWorldPose(image.FrameId());
-        M::Pose pose = problem_.poses()[frame_poses_.at(image.FrameId())];
+        typename M::Pose pose =
+            problem_.poses()[frame_poses_.at(image.FrameId())];
         pose.set_rot_optimize(variable &&
                               !options_.constant_rig_from_world_rotation);
         pose.set_tx_optimize(variable);
@@ -1569,7 +1606,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
   }
 
   void FreezePose(const frame_t frame_id) {
-    M::Pose pose = problem_.poses()[frame_poses_.at(frame_id)];
+    typename M::Pose pose = problem_.poses()[frame_poses_.at(frame_id)];
     pose.set_rot_optimize(false);
     pose.set_tx_optimize(false);
     pose.set_ty_optimize(false);
@@ -1577,7 +1614,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
   }
 
   void FreezePoseTranslationCoord(const frame_t frame_id, const int coord) {
-    M::Pose pose = problem_.poses()[frame_poses_.at(frame_id)];
+    typename M::Pose pose = problem_.poses()[frame_poses_.at(frame_id)];
     switch (coord) {
       case 0:
         pose.set_tx_optimize(false);
@@ -1688,7 +1725,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
 
     // Otherwise, fix sufficient points in the problem.
     for (size_t i = 0; i < point_ids_.size(); ++i) {
-      M::Point point = problem_.points()[i];
+      typename M::Point point = problem_.points()[i];
       if (point.pos_optimize() &&
           fixed_gauge.MaybeAddFixedPoint(
               reconstruction_.Point3D(point_ids_[i]).xyz)) {
@@ -1783,7 +1820,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
     *num_residuals += 3 * static_cast<int>(num_position_priors_);
   }
 
-  static void FillSummary(const M::LmResult& result,
+  static void FillSummary(const typename M::LmResult& result,
                           AraelBundleAdjustmentSummary* summary) {
     summary->num_iterations = static_cast<int>(result.iterations);
     summary->num_accepted_iterations =
@@ -1797,7 +1834,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
   // parameter keeps the reconstruction's value.
   void WriteBack() {
     for (const auto& [frame_id, index] : frame_poses_) {
-      M::Pose pose = problem_.poses()[index];
+      typename M::Pose pose = problem_.poses()[index];
       Rigid3d& rig_from_world = reconstruction_.Frame(frame_id).RigFromWorld();
       if (pose.rot_optimize()) {
         rig_from_world.rotation() =
@@ -1846,7 +1883,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
   // The frame the model is in, with position priors in use; empty
   // otherwise, when it is the reconstruction's own.
   std::optional<Sim3d> normalized_from_metric_;
-  M::Problem problem_;
+  typename M::Problem problem_;
 
   std::unordered_map<camera_t, CameraSlot> cameras_;
   std::unordered_map<frame_t, uint32_t> frame_poses_;
@@ -1982,7 +2019,8 @@ const std::vector<AraelGpuDevice>& AraelAvailableGpus() {
   static const std::vector<AraelGpuDevice> devices = [] {
     SendAraelLogToColmap();
     std::vector<AraelGpuDevice> devices;
-    for (const arael::GpuInfo& gpu : colmap_arael::available_gpus()) {
+    for (const arael::GpuInfo& gpu :
+         colmap_arael::ba_problem::available_gpus()) {
       AraelGpuDevice device;
       switch (gpu.backend) {
         case arael::GpuBackend::Cuda:
@@ -2007,6 +2045,14 @@ const std::vector<AraelGpuDevice>& AraelAvailableGpus() {
   return devices;
 }
 
+bool AraelF32Available() {
+#ifdef ARAEL_F32_ENABLED
+  return true;
+#else
+  return false;
+#endif
+}
+
 std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
     const BundleAdjustmentOptions& options,
     const BundleAdjustmentConfig& config,
@@ -2014,7 +2060,19 @@ std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
     const BundleAdjustmentPriors& priors) {
   THROW_CHECK(options.arael != nullptr);
   THROW_CHECK(options.arael->Check());
-  return std::make_unique<AraelBundleAdjuster>(
+  if (options.arael->precision == AraelPrecision::F32) {
+#ifdef ARAEL_F32_ENABLED
+    return std::make_unique<AraelBundleAdjuster<ModelF32>>(
+        options, config, reconstruction, priors);
+#else
+    // The options ask for what this build does not have: an error of the
+    // configuration, as a GPU runtime that is not compiled in.
+    LOG(FATAL_THROW) << "arael bundle adjustment: the single-precision model "
+                        "(BundleAdjustmentArael.precision F32) is not "
+                        "available: the build includes it with -DARAEL_F32=ON";
+#endif
+  }
+  return std::make_unique<AraelBundleAdjuster<ModelF64>>(
       options, config, reconstruction, priors);
 }
 

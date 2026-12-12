@@ -15,10 +15,10 @@
 #include "arael/result.hpp"
 #include "arael/solver.hpp"
 
-namespace colmap_arael {
+namespace colmap_arael::ba_problem {
 
 /// The arael value vocabulary this interface uses, re-exported so a
-/// single `using namespace colmap_arael;` brings the model AND the math.
+/// single `using namespace colmap_arael::ba_problem;` brings the model AND the math.
 using arael::vect2;
 using arael::vect3;
 using arael::matrix2;
@@ -4182,4 +4182,4 @@ private:
     ffi::BaProblemSession* s_;
 };
 
-} // namespace colmap_arael
+} // namespace colmap_arael::ba_problem

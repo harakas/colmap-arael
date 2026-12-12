@@ -3,7 +3,8 @@ name: COLMAP with arael (Ubuntu)
 # Builds COLMAP with the arael bundle adjustment backend and runs every
 # test. The backend is the default with ARAEL_ENABLED, so the whole suite
 # runs on it. ARAEL_GPU=cpu adds arael's CPU device, which runs the GPU
-# kernels on the host: the GPU route's tests run without a GPU.
+# kernels on the host: the GPU route's tests run without a GPU. ARAEL_F32
+# adds the single-precision model, for its tests.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -105,6 +106,7 @@ jobs:
             -DGUI_ENABLED=ON \
             -DARAEL_ENABLED=ON \
             -DARAEL_GPU=cpu \
+            -DARAEL_F32=ON \
             -DBLA_VENDOR=Intel10_64lp
           ninja -k 10000
 

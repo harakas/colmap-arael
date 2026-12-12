@@ -48,6 +48,14 @@ default. The model needs arael 0.10.1 or later.
 cmake -S . -B build -DARAEL_ENABLED=ON -DARAEL_GPU=cuda,hip ...
 ```
 
+`ARAEL_F32` builds the single-precision model into the backend, for
+`BundleAdjustmentArael.precision F32`. It is off by default: a second
+model adds its own time to the model crate's build.
+
+```
+cmake -S . -B build -DARAEL_ENABLED=ON -DARAEL_F32=ON ...
+```
+
 | `ARAEL_GPU` | GPU | needed at run time |
 |---|---|---|
 | `cuda` | NVIDIA | the CUDA driver library and NVRTC, CUDA's run-time compiler |
@@ -67,8 +75,9 @@ cd src/colmap/estimators/arael && cargo arael export
 ```
 
 The crate's `Cargo.toml` limits the export to the C++ interface
-(`interfaces = ["cxx"]`: `cxx/` and the `capi/` crate it builds on;
-cargo-arael 0.10.0 or later).
+(`interfaces = ["cxx"]`: `cxx/` and the `capi/` crate it builds on) and
+puts the single-precision model behind the crate's `f32` feature
+(`root-features`, which needs a cargo-arael later than 0.10.1).
 
 ## Using it
 
@@ -104,7 +113,7 @@ The backend's options:
 | `BundleAdjustmentArael.driver` | `NIELSEN` | the damping schedule: the gain-ratio driver, or the preset's own fixed ladder (`PRESET`) |
 | `BundleAdjustmentArael.initial_lambda` | preset's | initial damping |
 | `BundleAdjustmentArael.gauge` | `FREE` | how the gauge is held: not at all (`FREE`, as in the Ceres backend), one frame's pose and one translation coordinate of a second held constant (`TWO_CAMS_FROM_WORLD`), or three points held constant (`THREE_POINTS`). The mapper's local bundle adjustment uses `Mapper.ba_local_gauge` |
-| `BundleAdjustmentArael.lambda_floor` | preset's | the damping the solve never goes below; with a free gauge, which needs one, the Ceres backend's 1e-8 |
+| `BundleAdjustmentArael.lambda_floor` | preset's | the damping the solve never goes below; with a free gauge, which needs one, the Ceres backend's 1e-8, and 1e-5 for the single-precision model |
 | `BundleAdjustmentArael.max_num_iterations` | 100 | iteration cap; the mapper passes its own local and global caps |
 | `BundleAdjustmentArael.rel_precision` | 1e-6 | relative cost decrease below which an accepted step counts as small |
 | `BundleAdjustmentArael.patience` | preset's (1) | small steps in a row that end the solve |
@@ -115,6 +124,7 @@ The backend's options:
 | `BundleAdjustmentArael.max_cg_iterations` | 200 | iteration cap of the conjugate-gradient solves |
 | `BundleAdjustmentArael.ordering` | `AUTO` | elimination ordering (`AUTO`, `AMD`, `MARGINALIZE_FIRST`, `NATURAL`, `NESTED_DISSECTION`) |
 | `BundleAdjustmentArael.block_supernodal`, `.envelope` | `AUTO` | the reduced system's factorization route (`AUTO`, `ALWAYS`, `NEVER`) |
+| `BundleAdjustmentArael.precision` | `F64` | the model's scalar: `F64`, or `F32` (experimental), which keeps the parameters, the data and the derivatives in single precision and computes each residual's value in double precision. It halves the model's memory, a GPU then assembles, reduces and factorizes in single precision, and the result has the precision of single-precision parameters. `F32` needs a build with `ARAEL_F32` |
 | `BundleAdjustmentArael.mixed_precision` | 0 | factorize the reduced system in single precision and refine each solve against the double-precision system, at most `max_refinements` (4) steps, to a relative residual of `refine_tol` (1e-10) |
 | `BundleAdjustmentArael.gpu` | `NONE` | the GPU to solve on (`NONE`, `AUTO`, `CUDA`, `HIP`, `METAL`, `CPU`); see [On a GPU](#on-a-gpu) |
 | `BundleAdjustmentArael.gpu_index` | 0 | the GPU of that runtime, as the runtime numbers them; unused by `AUTO` |
@@ -510,6 +520,8 @@ median 0.00, the same number of images on 74 of the 76 runs.
   start it registers cameras with a focal length thousands of image
   sizes long, far from the scene, which the frame filter does not
   remove below 20 frames.
+- An experimental single-precision model
+  (`BundleAdjustmentArael.precision`), in builds with `ARAEL_F32`.
 - Fixes: the automatic reconstructor dropped the log level and did not
   pass its backend to the global mapper; the structure-less
   registration's pose refinement ignored the backend; a project file

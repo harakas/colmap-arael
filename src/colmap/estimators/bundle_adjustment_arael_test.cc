@@ -2909,5 +2909,244 @@ TEST(AraelBundleAdjuster, PointWithoutActiveObservations) {
   EXPECT_EQ(reconstruction.Point3D(point3D_id).xyz, xyz_behind);
 }
 
+// The f32 tests need the single-precision model in the build.
+#define COLMAP_SKIP_WITHOUT_ARAEL_F32()                                     \
+  if (!AraelF32Available()) {                                               \
+    GTEST_SKIP() << "this build has no single-precision model (ARAEL_F32)"; \
+  }
+
+// Without the single-precision model in the build, asking for it is an
+// error of the configuration, as a GPU runtime that is not compiled in.
+TEST(AraelBundleAdjuster, F32ModelNeedsItsBuildOption) {
+  if (AraelF32Available()) {
+    GTEST_SKIP() << "this build has the single-precision model";
+  }
+  BundleAdjustmentConfig config;
+  Reconstruction reconstruction = CancellationReconstruction(&config);
+  BundleAdjustmentOptions options;
+  options.arael->precision = AraelPrecision::F32;
+  try {
+    SolveArael(options, config, reconstruction);
+    ADD_FAILURE() << "the solve did not throw";
+  } catch (const std::invalid_argument& error) {
+    const std::string what = error.what();
+    EXPECT_NE(what.find("not available"), std::string::npos) << what;
+    EXPECT_NE(what.find("ARAEL_F32"), std::string::npos) << what;
+  }
+}
+
+// A solve of the f32 model with the given options, or nothing when this
+// build lacks the GPU's runtime (ARAEL_GPU).
+std::shared_ptr<BundleAdjustmentSummary> SolveAraelF32(
+    BundleAdjustmentOptions options,
+    const AraelGpu gpu,
+    const BundleAdjustmentConfig& config,
+    Reconstruction& reconstruction) {
+  options.arael->precision = AraelPrecision::F32;
+  options.arael->gpu = gpu;
+  try {
+    return SolveArael(options, config, reconstruction);
+  } catch (const std::invalid_argument& error) {
+    EXPECT_NE(std::string(error.what()).find("not available"),
+              std::string::npos)
+        << error.what();
+    return nullptr;
+  }
+}
+
+// The f32 model (AraelPrecision::F32) reaches the f64 model's result to the
+// precision of f32 parameters: on the host, on arael's CPU device and on
+// the machine's preferred GPU, each where the build has the runtime. With
+// the gauge free the two results differ by a similarity and are compared
+// after alignment; with the gauge held the points are compared as they are.
+TEST(AraelBundleAdjuster, F32ModelReachesTheF64Result) {
+  COLMAP_SKIP_WITHOUT_ARAEL_F32();
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  for (const bool held_gauge : {false, true}) {
+    SCOPED_TRACE(held_gauge ? "gauge held" : "gauge free");
+    const BundleAdjustmentOptions options =
+        held_gauge ? HeldGaugeOptions() : BundleAdjustmentOptions();
+    Reconstruction in_f64 = reconstruction;
+    const auto f64_summary = SolveArael(options, config, in_f64);
+    const AraelBundleAdjustmentSummary& f64 =
+        GetAraelSummary(f64_summary.get());
+    ASSERT_EQ(f64_summary->termination_type,
+              BundleAdjustmentTerminationType::CONVERGENCE);
+
+    bool solved_on_host = false;
+    for (const AraelGpu gpu : {AraelGpu::NONE, AraelGpu::CPU, AraelGpu::AUTO}) {
+      std::ostringstream name;
+      name << gpu;
+      SCOPED_TRACE(name.str());
+      Reconstruction in_f32 = reconstruction;
+      const auto summary = SolveAraelF32(options, gpu, config, in_f32);
+      if (summary == nullptr) {
+        continue;
+      }
+      solved_on_host = solved_on_host || gpu == AraelGpu::NONE;
+      const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+      EXPECT_TRUE(summary->IsSolutionUsable());
+      EXPECT_EQ(s.num_iterations,
+                s.num_accepted_iterations + s.num_factorization_failures +
+                    s.num_rejected_steps);
+      EXPECT_LT(s.final_cost, s.initial_cost);
+      EXPECT_NEAR(s.initial_cost, f64.initial_cost, 1e-5 * f64.initial_cost);
+      EXPECT_NEAR(s.final_cost, f64.final_cost, 1e-4 * f64.final_cost);
+      EXPECT_THAT(in_f64,
+                  ReconstructionNear(in_f32,
+                                     /*max_rotation_error_deg=*/1e-2,
+                                     /*max_proj_center_error=*/1e-3,
+                                     /*max_scale_error=*/std::nullopt,
+                                     /*num_obs_tolerance=*/0.0));
+      if (held_gauge) {
+        for (const auto& [point3D_id, point3D] : in_f64.Points3D()) {
+          EXPECT_LT((in_f32.Point3D(point3D_id).xyz - point3D.xyz).norm(),
+                    1e-3);
+        }
+      }
+    }
+    EXPECT_TRUE(solved_on_host);
+  }
+}
+
+// The damping floor a solve ran with, from the settings of its saved case.
+double SavedLambdaFloor(BundleAdjustmentOptions options,
+                        const std::string& name) {
+  BundleAdjustmentConfig config;
+  Reconstruction reconstruction = CancellationReconstruction(&config);
+  const std::filesystem::path dir = CreateTestDir() / name;
+  options.arael->save_dir = dir.string();
+  options.arael->save_min_failures = 0;
+  SolveArael(options, config, reconstruction);
+  for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+    if (entry.path().filename().string().find(".solve.json") ==
+        std::string::npos) {
+      continue;
+    }
+    std::ifstream file(entry.path());
+    const std::string text((std::istreambuf_iterator<char>(file)),
+                           std::istreambuf_iterator<char>());
+    const std::string key = "\"lambda_floor\": ";
+    const size_t at = text.find(key);
+    if (at != std::string::npos) {
+      return std::stod(text.substr(at + key.size()));
+    }
+  }
+  ADD_FAILURE() << "no saved settings with a lambda_floor in " << dir;
+  return -1.0;
+}
+
+// With a free gauge the f64 model runs on the Ceres backend's damping
+// floor and the f32 model on a higher one, which an f32 factorization
+// resolves; a floor given by option is kept, and with a held gauge the
+// f32 model keeps its preset's floor, the f32 epsilon.
+TEST(AraelBundleAdjuster, F32ModelFreeGaugeFloor) {
+  COLMAP_SKIP_WITHOUT_ARAEL_F32();
+  BundleAdjustmentOptions options;
+  ASSERT_EQ(options.arael->gauge, AraelGauge::FREE);
+  EXPECT_NEAR(SavedLambdaFloor(options, "f64"), 1e-8, 1e-12);
+  options.arael->precision = AraelPrecision::F32;
+  EXPECT_NEAR(SavedLambdaFloor(options, "f32"), 1e-5, 1e-9);
+  options.arael->lambda_floor = 1e-6;
+  EXPECT_NEAR(SavedLambdaFloor(options, "f32_given"), 1e-6, 1e-10);
+  BundleAdjustmentOptions held = HeldGaugeOptions();
+  held.arael->precision = AraelPrecision::F32;
+  EXPECT_NEAR(SavedLambdaFloor(held, "f32_held"),
+              std::numeric_limits<float>::epsilon(),
+              1e-12);
+}
+
+// The f32 model projects through the camera models as the f64 model does:
+// the two start from the same cost and end at the same cost.
+TEST(AraelBundleAdjuster, F32ModelCameraModels) {
+  COLMAP_SKIP_WITHOUT_ARAEL_F32();
+  for (const CameraModelId model_id : {CameraModelId::kSimplePinhole,
+                                       CameraModelId::kPinhole,
+                                       CameraModelId::kSimpleRadial,
+                                       CameraModelId::kRadial,
+                                       CameraModelId::kOpenCV,
+                                       CameraModelId::kOpenCVFisheye}) {
+    SCOPED_TRACE(CameraModelIdToName(model_id));
+    SetPRNGSeed(0);
+    Reconstruction reconstruction;
+    SyntheticDatasetOptions synthetic_dataset_options;
+    synthetic_dataset_options.num_rigs = 3;
+    synthetic_dataset_options.num_cameras_per_rig = 1;
+    synthetic_dataset_options.num_frames_per_rig = 2;
+    synthetic_dataset_options.num_points3D = 100;
+    synthetic_dataset_options.camera_model_id = model_id;
+    synthetic_dataset_options.camera_params =
+        CameraModelInitializeParams(model_id,
+                                    /*focal_length=*/1000,
+                                    synthetic_dataset_options.camera_width,
+                                    synthetic_dataset_options.camera_height);
+    SynthesizeDataset(synthetic_dataset_options, &reconstruction);
+    SyntheticNoiseOptions synthetic_noise_options;
+    synthetic_noise_options.point2D_stddev = 1.0;
+    SynthesizeNoise(synthetic_noise_options, &reconstruction);
+
+    BundleAdjustmentConfig config;
+    for (const image_t image_id : reconstruction.RegImageIds()) {
+      config.AddImage(image_id);
+    }
+
+    Reconstruction in_f64 = reconstruction;
+    const auto f64_summary = SolveArael(HeldGaugeOptions(), config, in_f64);
+    const AraelBundleAdjustmentSummary& f64 =
+        GetAraelSummary(f64_summary.get());
+    ASSERT_TRUE(f64_summary->IsSolutionUsable());
+
+    BundleAdjustmentOptions options = HeldGaugeOptions();
+    options.arael->precision = AraelPrecision::F32;
+    Reconstruction in_f32 = reconstruction;
+    const auto f32_summary = SolveArael(options, config, in_f32);
+    const AraelBundleAdjustmentSummary& f32 =
+        GetAraelSummary(f32_summary.get());
+    EXPECT_TRUE(f32_summary->IsSolutionUsable());
+    EXPECT_NEAR(f32.initial_cost, f64.initial_cost, 1e-5 * f64.initial_cost);
+    EXPECT_NEAR(f32.final_cost, f64.final_cost, 1e-4 * f64.final_cost);
+  }
+}
+
+// The f32 model with position priors, single cameras and rigs: it reaches
+// the f64 model's result.
+TEST(AraelBundleAdjuster, F32ModelPosePriors) {
+  COLMAP_SKIP_WITHOUT_ARAEL_F32();
+  for (const PriorCase& c : PriorCases()) {
+    SCOPED_TRACE(c.name);
+    PriorProblem problem = MakePriorProblem(c);
+    BundleAdjustmentOptions options = problem.options;
+    options.backend = BundleAdjustmentBackend::ARAEL;
+
+    const auto solve = [&](const AraelPrecision precision,
+                           Reconstruction* reconstruction) {
+      options.arael->precision = precision;
+      return CreatePosePriorAraelBundleAdjuster(options,
+                                                problem.prior_options,
+                                                problem.config,
+                                                problem.pose_priors,
+                                                *reconstruction)
+          ->Solve();
+    };
+    Reconstruction in_f64 = problem.reconstruction;
+    const auto f64_summary = solve(AraelPrecision::F64, &in_f64);
+    ASSERT_TRUE(f64_summary->IsSolutionUsable());
+    Reconstruction in_f32 = problem.reconstruction;
+    const auto f32_summary = solve(AraelPrecision::F32, &in_f32);
+    EXPECT_TRUE(f32_summary->IsSolutionUsable());
+    const double f64_final = GetAraelSummary(f64_summary.get()).final_cost;
+    EXPECT_NEAR(GetAraelSummary(f32_summary.get()).final_cost,
+                f64_final,
+                1e-3 * f64_final);
+    EXPECT_THAT(in_f64,
+                ReconstructionNear(in_f32,
+                                   /*max_rotation_error_deg=*/5e-2,
+                                   /*max_proj_center_error=*/5e-2,
+                                   /*max_scale_error=*/std::nullopt,
+                                   /*num_obs_tolerance=*/0.0));
+  }
+}
+
 }  // namespace
 }  // namespace colmap
