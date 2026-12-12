@@ -22,9 +22,9 @@ dependencies = [
 
 [[package]]
 name = "arael"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab107fc54d3b37872d87d5515715b7aa6b230f72b0f8f8695fe7fdf4d3fdc61f"
+checksum = "b93dc622c7c1a216fb7335cc7e249b8d638e57dc3a0d5761483422cc990163b2"
 dependencies = [
  "arael-faer",
  "arael-gpu",
@@ -45,9 +45,9 @@ dependencies = [
 
 [[package]]
 name = "arael-faer"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6c7b269986f184366c79700d0ca268c3a83b8dd706cd2e508d91c728f2e71ba"
+checksum = "69c2606143371d28071854f33be872ed0afeac804e93b89fa5aa7271fba69b36"
 dependencies = [
  "faer",
  "nano-gemm",
@@ -56,9 +56,9 @@ dependencies = [
 
 [[package]]
 name = "arael-gpu"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c0345472ef2798ee39039a547052882f83def7ac2d4911ea597337f41ce7446"
+checksum = "06e25aafa7f0d9fb5690883d24efa784770d1735c24a03845d2bdf47e4158f2d"
 dependencies = [
  "arael-faer",
  "bytemuck",
@@ -72,9 +72,9 @@ dependencies = [
 
 [[package]]
 name = "arael-macros"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac57e1fbb0bce422f052d2d3cf7fa6e75e7136be6383df01da2b36c2ac713342"
+checksum = "772e29ad0c33f6d9e959b11b7dc3538131ddbfeae778123d3ccdff5e5f035287"
 dependencies = [
  "arael-sym",
  "arael-sym-macros",
@@ -85,18 +85,18 @@ dependencies = [
 
 [[package]]
 name = "arael-sym"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "201cfad4be7f163c82b4c780641a19d5212f04ae1a957a9644678a79384c44b3"
+checksum = "de372413c25f04211804374f913a5abc376940685def0b90d29df635e09476fc"
 dependencies = [
  "arael-sym-macros",
 ]
 
 [[package]]
 name = "arael-sym-macros"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e981febd637095c6ce57670c91c41c403b1b3ad39966f569a31974f5e03b3ba"
+checksum = "377f523a83a9ab853645fbef37b2530dae31b6d69884e565bc54a4fa12e16248"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1197,9 +1197,9 @@ checksum = "1bc711410fbe7399f390ca1c3b60ad0f53f80e95c5eb935e52268a0e2cd49acc"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -1207,29 +1207,29 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.4",
+ "syn 2.0.119",
 ]
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",

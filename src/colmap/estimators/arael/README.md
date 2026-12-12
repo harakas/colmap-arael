@@ -38,8 +38,8 @@ cmake -S . -B build -DARAEL_ENABLED=ON ...
 
 The build needs a Rust toolchain (`cargo`) and builds the model crate's
 C library, which the COLMAP libraries link; its release build takes
-about 10 minutes on a 16-core machine. `ARAEL_ENABLED` is off by
-default. The model needs arael 0.10.0 or later.
+about a minute on a 16-core machine. `ARAEL_ENABLED` is off by
+default. The model needs arael 0.10.1 or later.
 
 `ARAEL_GPU` builds GPU runtimes into the backend, for
 `BundleAdjustmentArael.gpu` (see [On a GPU](#on-a-gpu)):
