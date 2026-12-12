@@ -5,7 +5,7 @@ members = [".", "capi"]
 [workspace.dependencies]
 # threads: BundleAdjustmentArael.num_threads runs solves on several
 # threads
-arael = { version = "0.10.0", features = ["threads"] }
+arael = { version = "0.10.1", features = ["threads"] }
 
 [profile.release]
 codegen-units = 1
@@ -25,7 +25,7 @@ arael = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-serde_json = "1"
+serde_json = "1.0.157"
 
 [features]
 # The GPU routes of the replay example (examples/replay.rs).

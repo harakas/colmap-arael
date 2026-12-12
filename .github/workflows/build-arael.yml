@@ -78,8 +78,8 @@ jobs:
           rustc --version
           cargo --version
 
-      # The model crate's release build takes about 10 minutes; its
-      # dependencies and target directory are kept between runs.
+      # The model crate's dependencies and target directory are kept
+      # between runs.
       - name: Restore cargo cache
         id: cargo-cache
         uses: actions/cache/restore@v6
