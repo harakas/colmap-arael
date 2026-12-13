@@ -55,3 +55,9 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.arael-sym]
 opt-level = 3
+
+# arael master, ahead of its next release: the interface in capi/ and cxx/
+# is generated for it (failure kinds NanCost and CostJump with their costs,
+# the status and failure kind Other).
+[patch.crates-io]
+arael = { git = "https://github.com/harakas/arael", rev = "a306453b7248" }

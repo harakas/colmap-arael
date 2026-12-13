@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include "result.hpp"
 
@@ -36,6 +37,8 @@ enum class LmStatus : int32_t {
     TimeLimit = 9,
     RetryBudgetExhausted = 10,
     Aborted = 11,
+    /// A status newer than this interface; the result's report names it.
+    Other = 12,
     SolverFailed = -1,
     Panicked = -2,
 };
@@ -72,6 +75,7 @@ inline const char* as_str(LmStatus s) {
         case LmStatus::TimeLimit: return "out of time";
         case LmStatus::RetryBudgetExhausted: return "retry budget exhausted";
         case LmStatus::Aborted: return "aborted";
+        case LmStatus::Other: return "other (a status newer than this interface)";
         case LmStatus::SolverFailed: return "solver failed";
         case LmStatus::Panicked: return "panicked";
     }
@@ -106,6 +110,17 @@ enum class SolveFailureKind : int32_t {
     /// A GPU operation failed, in the setup or a step of the solve; the
     /// error's message holds the operation and the runtime's message.
     Device = 10,
+    /// The cost was NaN with every Gauss-Newton diagonal entry good: a
+    /// residual or its loss evaluated to NaN. SolveFailure::lowest holds
+    /// the lowest cost before it.
+    NanCost = 11,
+    /// After an accepted step the cost jumped (infinite, or far above
+    /// the lowest so far): the cost is not continuous there.
+    /// SolveFailure::lowest and ::cost hold the two costs.
+    CostJump = 12,
+    /// A kind newer than this interface; the error's message describes
+    /// it.
+    Other = 13,
 };
 
 /// How a Gauss-Newton diagonal entry was bad (DegenerateDiagonal).
@@ -141,6 +156,12 @@ struct SolveFailure {
     int64_t block = -1;
     /// SymbolicFactorization: the reduced system, not the whole one.
     bool reduced = false;
+    /// NanCost and CostJump: the lowest cost before the NaN or the jump
+    /// (NaN where not applicable).
+    double lowest = std::numeric_limits<double>::quiet_NaN();
+    /// CostJump: the cost it jumped to, the cost of the parameters the
+    /// solve ended at (NaN where not applicable).
+    double cost = std::numeric_limits<double>::quiet_NaN();
 };
 
 /// The base preset a config starts from; it also supplies the one
@@ -251,6 +272,8 @@ enum class SolveOrdering : uint32_t {
     MarginalizeFirst = 2,
     Natural = 3,
     NestedDissection = 4,
+    /// A value newer than this interface.
+    Other = 5,
 };
 
 /// Former name of SolveOrdering.
@@ -307,6 +330,8 @@ enum class GpuBackend : uint32_t {
     Cpu = 3,
     /// Metal, on Apple silicon, which has no f64.
     Metal = 4,
+    /// A value newer than this interface.
+    Other = 5,
 };
 
 /// Whether `b`'s GPUs compute in f64: every runtime but Metal. Without
@@ -325,6 +350,8 @@ enum class GpuWide : uint32_t {
     Df32 = 1,
     /// The GPU's default: Df32 on Metal, else F64.
     Default = 2,
+    /// A value newer than this interface.
+    Other = 3,
 };
 
 /// Where the GPU assembly writes the model's data before copying it to
@@ -556,6 +583,8 @@ enum class ReducedOrdering : int32_t {
     Amd = 2,
     Nd = 3,
     Natural = 4,
+    /// A value newer than this interface.
+    Other = 5,
 };
 
 /// Per-iteration flops down the two routes the Auto policy priced:
@@ -624,6 +653,8 @@ enum class GpuSolve : uint32_t {
     /// Preconditioned conjugate gradients on the reduced system
     /// (SchurMethod::Iterative).
     ConjugateGradients = 3,
+    /// A value newer than this interface.
+    Other = 4,
 };
 
 /// How much of a solve ran on its GPU (GpuReport::work).
@@ -637,6 +668,8 @@ enum class GpuWork : uint32_t {
     Solves = 1,
     /// The assembly, the damped solves and the LM loop.
     Loop = 2,
+    /// A value newer than this interface.
+    Other = 3,
 };
 
 /// Why a GPU solve assembled on the host (GpuReport::host_assembly).
@@ -650,6 +683,8 @@ enum class HostAssembly : uint32_t {
     NoDeviceForm = 2,
     /// An f64 model on a GPU without f64 (Metal).
     NoF64 = 3,
+    /// A value newer than this interface.
+    Other = 4,
 };
 
 /// A GPU of the machine, as a model's available_gpus() and detect_gpu()
@@ -786,6 +821,8 @@ enum class CovMode : uint32_t {
     PerQuery = 0,
     AllMarginals = 1,
     TriDiagonal = 2,
+    /// A value newer than this interface.
+    Other = 3,
 };
 
 /// Elimination ordering for a covariance assembly (mirrors arael's
@@ -801,6 +838,8 @@ enum class CovOrdering : uint32_t {
     NestedDissection = 2,
     /// Natural order, no permutation.
     Natural = 3,
+    /// A value newer than this interface.
+    Other = 4,
 };
 
 /// How to assemble a covariance (mirrors arael's CovOptions).
