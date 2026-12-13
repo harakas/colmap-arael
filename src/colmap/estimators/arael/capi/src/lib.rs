@@ -154,6 +154,8 @@ fn status_code(s: &LmStatus) -> i32 {
         LmStatus::TimeLimit => 9,
         LmStatus::RetryBudgetExhausted => 10,
         LmStatus::Aborted => 11,
+        // A status newer than this interface; the report names it.
+        _ => 12,
     }
 }
 
@@ -172,7 +174,9 @@ pub struct CSolveFailure {
     /// 5 MarginalizeMissingDiagonal, 6 BadMarginalizeSet,
     /// 7 IterativeSchurWithoutReduction, 8 SolverUnavailable,
     /// 9 DegenerateDiagonal, 10 Device (the operation and the runtime's
-    /// message in the last error's text).
+    /// message in the last error's text), 11 NanCost, 12 CostJump,
+    /// 13 Other (a kind newer than this interface; the last error's text
+    /// describes it).
     pub kind: i32,
     /// DegenerateDiagonal: 0 Nan, 1 Negative, 2 Zero.
     pub fault: i32,
@@ -189,13 +193,17 @@ pub struct CSolveFailure {
     pub block: i64,
     /// SymbolicFactorization: the reduced system, not the whole one.
     pub reduced: bool,
+    /// NanCost and CostJump: the lowest cost before the NaN or the jump;
+    /// CostJump: the cost it jumped to (NaN where not applicable).
+    pub lowest: f64,
+    pub cost: f64,
 }
 
 impl Default for CSolveFailure {
     fn default() -> Self {
         CSolveFailure {
             kind: 0, fault: -1, param: -1, row: -1, col: -1,
-            kd: -1, block: -1, reduced: false,
+            kd: -1, block: -1, reduced: false, lowest: f64::NAN, cost: f64::NAN,
         }
     }
 }
@@ -232,6 +240,8 @@ fn failure_of(k: &arael::simple_lm::SolveFailureKind) -> CSolveFailure {
             E::BadMarginalizeSet => c.kind = 6,
             E::IterativeSchurWithoutReduction => c.kind = 7,
             E::SolverUnavailable { .. } => c.kind = 8,
+            // An error newer than this interface; the text describes it.
+            _ => c.kind = 13,
         },
         K::DegenerateDiagonal { param, fault } => {
             c.kind = 9;
@@ -243,6 +253,17 @@ fn failure_of(k: &arael::simple_lm::SolveFailureKind) -> CSolveFailure {
             };
         }
         K::Device(_) => c.kind = 10,
+        K::NanCost { lowest } => {
+            c.kind = 11;
+            c.lowest = *lowest;
+        }
+        K::CostJump { lowest, cost } => {
+            c.kind = 12;
+            c.lowest = *lowest;
+            c.cost = *cost;
+        }
+        // A kind newer than this interface; the text describes it.
+        _ => c.kind = 13,
     }
     c
 }
@@ -376,10 +397,11 @@ pub struct CLmConfig {
     pub max_accepted_iters: COptU32,
     /// Assemble the parameter covariance at the solution and carry it
     /// in the result (ba_problem_result_covariance): `has` asks, `v` is
-    /// the CovMode tag (0 PerQuery, 1 AllMarginals, 2 TriDiagonal).
+    /// the CovMode tag (0 PerQuery, 1 AllMarginals, 2 TriDiagonal; 3 Other,
+    /// a value newer than this interface).
     pub covariance: COptU32,
     /// How that covariance is assembled: the CovOrdering tag (0 Auto,
-    /// 1 Amd, 2 NestedDissection, 3 Natural).
+    /// 1 Amd, 2 NestedDissection, 3 Natural; 4 Other).
     pub covariance_ordering: u32,
     /// The BlockSupernodalMode tag (0 Auto, 1 Always, 2 Never).
     pub covariance_block_supernodal: u32,
@@ -401,6 +423,8 @@ fn cov_mode_tag(m: CovMode) -> u32 {
         CovMode::PerQuery => 0,
         CovMode::AllMarginals => 1,
         CovMode::TriDiagonal => 2,
+        // A value newer than this interface.
+        _ => 3,
     }
 }
 
@@ -426,6 +450,7 @@ fn cov_options_tags(o: &CovOptions) -> (u32, u32) {
         CovOrdering::Amd => 1,
         CovOrdering::NestedDissection => 2,
         CovOrdering::Natural => 3,
+        _ => 4,
     };
     let block_supernodal = match o.block_supernodal {
         arael::simple_lm::BlockSupernodalMode::Auto => 0,
@@ -445,7 +470,7 @@ pub struct CSparseOptions {
     /// SchurPolicy: 0 Auto, 1 Force, 2 Never.
     pub schur: u32,
     /// SolveOrdering: 0 Auto, 1 Amd, 2 MarginalizeFirst, 3 Natural,
-    /// 4 NestedDissection.
+    /// 4 NestedDissection; 5 Other, a value newer than this interface.
     pub ordering: u32,
     /// EnvelopeMode: 0 Auto, 1 Always, 2 Never.
     pub envelope: u32,
@@ -488,7 +513,8 @@ pub struct CSparseOptions {
     /// Relative residual the refinement stops at, under mixed_precision.
     pub refine_tol: f64,
     /// The GPU runtime to solve on: 0 none (the default; the host),
-    /// 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal. A capi built without the
+    /// 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal; 5 Other, a value newer
+    /// than this interface, in the defaults only. A capi built without the
     /// matching `gpu-cuda` / `gpu-hip` / `gpu-cpu` / `gpu-metal` feature
     /// fails the solve with SolverUnavailable.
     pub gpu: u32,
@@ -615,6 +641,7 @@ pub unsafe extern "C" fn ba_problem_sparse_options(out: *mut CSparseOptions) {
             SolveOrdering::MarginalizeFirst => 2,
             SolveOrdering::Natural => 3,
             SolveOrdering::NestedDissection => 4,
+            _ => 5,
         },
         envelope: match d.envelope {
             EnvelopeMode::Auto => 0,
@@ -646,6 +673,7 @@ pub unsafe extern "C" fn ba_problem_sparse_options(out: *mut CSparseOptions) {
             Some(arael::simple_lm::GpuBackend::Hip) => 2,
             Some(arael::simple_lm::GpuBackend::Cpu) => 3,
             Some(arael::simple_lm::GpuBackend::Metal) => 4,
+            Some(_) => 5,
         },
         gpu_index: d.gpu.as_ref().map_or(0, |g| g.index() as u32),
         gpu_assembly: d.gpu_assembly,
@@ -653,6 +681,7 @@ pub unsafe extern "C" fn ba_problem_sparse_options(out: *mut CSparseOptions) {
             None => 2,
             Some(arael::simple_lm::GpuWide::F64) => 0,
             Some(arael::simple_lm::GpuWide::Df32) => 1,
+            Some(_) => 3,
         },
         gpu_staging: match d.gpu.as_ref().map(|g| g.staging()) {
             None | Some(arael::simple_lm::GpuStaging::Pinned) => 0,
@@ -1014,8 +1043,9 @@ pub struct COptCandidateFlops {
 /// Mirror of arael's CovPlan: what a covariance assembly decided.
 #[repr(C)]
 pub struct CCovPlan {
-    /// CovOrdering: 0 Auto, 1 Amd, 2 NestedDissection, 3 Natural. Auto
-    /// resolves to the candidate it kept, so this never reads 0.
+    /// CovOrdering: 0 Auto, 1 Amd, 2 NestedDissection, 3 Natural; 4 Other,
+    /// a value newer than this interface. Auto resolves to the candidate
+    /// it kept, so this never reads 0.
     pub ordering: u32,
     /// Factor flops down each candidate when Auto priced them.
     pub candidate_flops: COptCandidateFlops,
@@ -1037,7 +1067,8 @@ pub struct CSchurPlan {
     pub route_flops: COptRouteFlops,
     pub cg_iterations: COptU32,
     pub flop_ratio: COptDouble,
-    /// ReducedOrdering: 0 NaturalBanded, 1 NaturalDense, 2 Amd, 3 Nd, 4 Natural.
+    /// ReducedOrdering: 0 NaturalBanded, 1 NaturalDense, 2 Amd, 3 Nd,
+    /// 4 Natural; 5 Other, a value newer than this interface.
     pub ordering: COptI32,
     pub kept_bandwidth: u32,
     pub envelope: bool,
@@ -1059,7 +1090,9 @@ pub struct CSchurPlan {
 /// it does. Field order is C ABI.
 #[repr(C)]
 pub struct CGpuReport {
-    /// GpuBackend: 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal.
+    /// GpuBackend: 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal. Here and in
+    /// the other tags, the value after the last (here 5) is Other: a value
+    /// newer than this interface.
     pub backend: u32,
     pub index: u32,
     /// The device's name and compile target; empty when the solve did not
@@ -1067,7 +1100,7 @@ pub struct CGpuReport {
     pub name: *const c_char,
     pub target: *const c_char,
     pub integrated: bool,
-    /// GpuWide: 0 f64, 1 df32.
+    /// GpuWide: 0 f64, 1 df32 (3 Other).
     pub wide: u32,
     /// GpuSolve, how the GPU solved the system: 0 not at all (work 0),
     /// 1 an f64 factor, 2 an f32 factor, 3 conjugate gradients.
@@ -1088,7 +1121,8 @@ pub struct CGpuReport {
 /// driver's name, NUL-terminated, cut to fit. Field order is C ABI.
 #[repr(C)]
 pub struct CGpuInfo {
-    /// GpuBackend: 1 CUDA, 2 HIP, 4 Metal.
+    /// GpuBackend: 1 CUDA, 2 HIP, 4 Metal; 5 Other, a value newer than
+    /// this interface.
     pub backend: u32,
     pub index: u32,
     pub integrated: bool,
@@ -1112,6 +1146,7 @@ fn c_gpu_info(g: &arael::simple_lm::GpuInfo) -> CGpuInfo {
             GpuBackend::Hip => 2,
             GpuBackend::Cpu => 3,
             GpuBackend::Metal => 4,
+            _ => 5,
         },
         index: g.index as u32,
         integrated: g.integrated,
@@ -1155,6 +1190,7 @@ unsafe fn fill_plan(out: *mut CSchurPlan, p: &arael::simple_lm::SchurPlan) {
                     ReducedOrdering::Amd => 2,
                     ReducedOrdering::NestedDissection => 3,
                     ReducedOrdering::Natural => 4,
+                    _ => 5,
                 },
             },
             None => COptI32 { has: false, v: 0 },
@@ -1360,12 +1396,14 @@ pub unsafe extern "C" fn ba_problem_result_gpu(d: *const ResultDetail, out: *mut
     use arael::simple_lm::{HostAssembly, GpuBackend, GpuSolve, GpuWide, GpuWork};
     let dd = &*d;
     let Some(g) = &dd.result.gpu else { return false };
+    // `_` arms: a value newer than this interface, its tag Other.
     *out = CGpuReport {
         backend: match g.backend {
             GpuBackend::Cuda => 1,
             GpuBackend::Hip => 2,
             GpuBackend::Cpu => 3,
             GpuBackend::Metal => 4,
+            _ => 5,
         },
         index: g.index as u32,
         name: dd.gpu_text[0].as_ptr(),
@@ -1374,23 +1412,27 @@ pub unsafe extern "C" fn ba_problem_result_gpu(d: *const ResultDetail, out: *mut
         wide: match g.wide {
             GpuWide::F64 => 0,
             GpuWide::Df32 => 1,
+            _ => 3,
         },
         solve: match g.solve {
             None => 0,
             Some(GpuSolve::Factor { f32: false }) => 1,
             Some(GpuSolve::Factor { f32: true }) => 2,
             Some(GpuSolve::ConjugateGradients) => 3,
+            Some(_) => 4,
         },
         f32_system: g.f32_system,
         work: match &g.work {
             GpuWork::Unused => 0,
             GpuWork::Solves(_) => 1,
             GpuWork::Loop => 2,
+            _ => 3,
         },
         host_assembly: match &g.work {
             GpuWork::Solves(HostAssembly::Asked) => 1,
             GpuWork::Solves(HostAssembly::NoDeviceForm(_)) => 2,
             GpuWork::Solves(HostAssembly::NoF64) => 3,
+            GpuWork::Solves(_) => 4,
             _ => 0,
         },
         no_device_form: dd.gpu_text[2].as_ptr(),
@@ -1957,6 +1999,7 @@ pub unsafe extern "C" fn ba_problem_cov_plan(c: *const BaProblemCov, out: *mut C
             arael::covariance::CovOrdering::Amd => 1,
             arael::covariance::CovOrdering::NestedDissection => 2,
             arael::covariance::CovOrdering::Natural => 3,
+            _ => 4,
         },
         candidate_flops: match p.candidate_flops {
             Some((amd, nd)) => COptCandidateFlops {
@@ -8661,6 +8704,8 @@ fn status_code(s: &LmStatus) -> i32 {
         LmStatus::TimeLimit => 9,
         LmStatus::RetryBudgetExhausted => 10,
         LmStatus::Aborted => 11,
+        // A status newer than this interface; the report names it.
+        _ => 12,
     }
 }
 
@@ -8679,7 +8724,9 @@ pub struct CSolveFailure {
     /// 5 MarginalizeMissingDiagonal, 6 BadMarginalizeSet,
     /// 7 IterativeSchurWithoutReduction, 8 SolverUnavailable,
     /// 9 DegenerateDiagonal, 10 Device (the operation and the runtime's
-    /// message in the last error's text).
+    /// message in the last error's text), 11 NanCost, 12 CostJump,
+    /// 13 Other (a kind newer than this interface; the last error's text
+    /// describes it).
     pub kind: i32,
     /// DegenerateDiagonal: 0 Nan, 1 Negative, 2 Zero.
     pub fault: i32,
@@ -8696,13 +8743,17 @@ pub struct CSolveFailure {
     pub block: i64,
     /// SymbolicFactorization: the reduced system, not the whole one.
     pub reduced: bool,
+    /// NanCost and CostJump: the lowest cost before the NaN or the jump;
+    /// CostJump: the cost it jumped to (NaN where not applicable).
+    pub lowest: f64,
+    pub cost: f64,
 }
 
 impl Default for CSolveFailure {
     fn default() -> Self {
         CSolveFailure {
             kind: 0, fault: -1, param: -1, row: -1, col: -1,
-            kd: -1, block: -1, reduced: false,
+            kd: -1, block: -1, reduced: false, lowest: f64::NAN, cost: f64::NAN,
         }
     }
 }
@@ -8739,6 +8790,8 @@ fn failure_of(k: &arael::simple_lm::SolveFailureKind) -> CSolveFailure {
             E::BadMarginalizeSet => c.kind = 6,
             E::IterativeSchurWithoutReduction => c.kind = 7,
             E::SolverUnavailable { .. } => c.kind = 8,
+            // An error newer than this interface; the text describes it.
+            _ => c.kind = 13,
         },
         K::DegenerateDiagonal { param, fault } => {
             c.kind = 9;
@@ -8750,6 +8803,17 @@ fn failure_of(k: &arael::simple_lm::SolveFailureKind) -> CSolveFailure {
             };
         }
         K::Device(_) => c.kind = 10,
+        K::NanCost { lowest } => {
+            c.kind = 11;
+            c.lowest = *lowest;
+        }
+        K::CostJump { lowest, cost } => {
+            c.kind = 12;
+            c.lowest = *lowest;
+            c.cost = *cost;
+        }
+        // A kind newer than this interface; the text describes it.
+        _ => c.kind = 13,
     }
     c
 }
@@ -8883,10 +8947,11 @@ pub struct CLmConfig {
     pub max_accepted_iters: COptU32,
     /// Assemble the parameter covariance at the solution and carry it
     /// in the result (ba_problem_f32_result_covariance): `has` asks, `v` is
-    /// the CovMode tag (0 PerQuery, 1 AllMarginals, 2 TriDiagonal).
+    /// the CovMode tag (0 PerQuery, 1 AllMarginals, 2 TriDiagonal; 3 Other,
+    /// a value newer than this interface).
     pub covariance: COptU32,
     /// How that covariance is assembled: the CovOrdering tag (0 Auto,
-    /// 1 Amd, 2 NestedDissection, 3 Natural).
+    /// 1 Amd, 2 NestedDissection, 3 Natural; 4 Other).
     pub covariance_ordering: u32,
     /// The BlockSupernodalMode tag (0 Auto, 1 Always, 2 Never).
     pub covariance_block_supernodal: u32,
@@ -8908,6 +8973,8 @@ fn cov_mode_tag(m: CovMode) -> u32 {
         CovMode::PerQuery => 0,
         CovMode::AllMarginals => 1,
         CovMode::TriDiagonal => 2,
+        // A value newer than this interface.
+        _ => 3,
     }
 }
 
@@ -8933,6 +9000,7 @@ fn cov_options_tags(o: &CovOptions) -> (u32, u32) {
         CovOrdering::Amd => 1,
         CovOrdering::NestedDissection => 2,
         CovOrdering::Natural => 3,
+        _ => 4,
     };
     let block_supernodal = match o.block_supernodal {
         arael::simple_lm::BlockSupernodalMode::Auto => 0,
@@ -8952,7 +9020,7 @@ pub struct CSparseOptions {
     /// SchurPolicy: 0 Auto, 1 Force, 2 Never.
     pub schur: u32,
     /// SolveOrdering: 0 Auto, 1 Amd, 2 MarginalizeFirst, 3 Natural,
-    /// 4 NestedDissection.
+    /// 4 NestedDissection; 5 Other, a value newer than this interface.
     pub ordering: u32,
     /// EnvelopeMode: 0 Auto, 1 Always, 2 Never.
     pub envelope: u32,
@@ -8995,7 +9063,8 @@ pub struct CSparseOptions {
     /// Relative residual the refinement stops at, under mixed_precision.
     pub refine_tol: f64,
     /// The GPU runtime to solve on: 0 none (the default; the host),
-    /// 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal. A capi built without the
+    /// 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal; 5 Other, a value newer
+    /// than this interface, in the defaults only. A capi built without the
     /// matching `gpu-cuda` / `gpu-hip` / `gpu-cpu` / `gpu-metal` feature
     /// fails the solve with SolverUnavailable.
     pub gpu: u32,
@@ -9122,6 +9191,7 @@ pub unsafe extern "C" fn ba_problem_f32_sparse_options(out: *mut CSparseOptions)
             SolveOrdering::MarginalizeFirst => 2,
             SolveOrdering::Natural => 3,
             SolveOrdering::NestedDissection => 4,
+            _ => 5,
         },
         envelope: match d.envelope {
             EnvelopeMode::Auto => 0,
@@ -9153,6 +9223,7 @@ pub unsafe extern "C" fn ba_problem_f32_sparse_options(out: *mut CSparseOptions)
             Some(arael::simple_lm::GpuBackend::Hip) => 2,
             Some(arael::simple_lm::GpuBackend::Cpu) => 3,
             Some(arael::simple_lm::GpuBackend::Metal) => 4,
+            Some(_) => 5,
         },
         gpu_index: d.gpu.as_ref().map_or(0, |g| g.index() as u32),
         gpu_assembly: d.gpu_assembly,
@@ -9160,6 +9231,7 @@ pub unsafe extern "C" fn ba_problem_f32_sparse_options(out: *mut CSparseOptions)
             None => 2,
             Some(arael::simple_lm::GpuWide::F64) => 0,
             Some(arael::simple_lm::GpuWide::Df32) => 1,
+            Some(_) => 3,
         },
         gpu_staging: match d.gpu.as_ref().map(|g| g.staging()) {
             None | Some(arael::simple_lm::GpuStaging::Pinned) => 0,
@@ -9521,8 +9593,9 @@ pub struct COptCandidateFlops {
 /// Mirror of arael's CovPlan: what a covariance assembly decided.
 #[repr(C)]
 pub struct CCovPlan {
-    /// CovOrdering: 0 Auto, 1 Amd, 2 NestedDissection, 3 Natural. Auto
-    /// resolves to the candidate it kept, so this never reads 0.
+    /// CovOrdering: 0 Auto, 1 Amd, 2 NestedDissection, 3 Natural; 4 Other,
+    /// a value newer than this interface. Auto resolves to the candidate
+    /// it kept, so this never reads 0.
     pub ordering: u32,
     /// Factor flops down each candidate when Auto priced them.
     pub candidate_flops: COptCandidateFlops,
@@ -9544,7 +9617,8 @@ pub struct CSchurPlan {
     pub route_flops: COptRouteFlops,
     pub cg_iterations: COptU32,
     pub flop_ratio: COptDouble,
-    /// ReducedOrdering: 0 NaturalBanded, 1 NaturalDense, 2 Amd, 3 Nd, 4 Natural.
+    /// ReducedOrdering: 0 NaturalBanded, 1 NaturalDense, 2 Amd, 3 Nd,
+    /// 4 Natural; 5 Other, a value newer than this interface.
     pub ordering: COptI32,
     pub kept_bandwidth: u32,
     pub envelope: bool,
@@ -9566,7 +9640,9 @@ pub struct CSchurPlan {
 /// it does. Field order is C ABI.
 #[repr(C)]
 pub struct CGpuReport {
-    /// GpuBackend: 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal.
+    /// GpuBackend: 1 CUDA, 2 HIP, 3 the CPU device, 4 Metal. Here and in
+    /// the other tags, the value after the last (here 5) is Other: a value
+    /// newer than this interface.
     pub backend: u32,
     pub index: u32,
     /// The device's name and compile target; empty when the solve did not
@@ -9574,7 +9650,7 @@ pub struct CGpuReport {
     pub name: *const c_char,
     pub target: *const c_char,
     pub integrated: bool,
-    /// GpuWide: 0 f64, 1 df32.
+    /// GpuWide: 0 f64, 1 df32 (3 Other).
     pub wide: u32,
     /// GpuSolve, how the GPU solved the system: 0 not at all (work 0),
     /// 1 an f64 factor, 2 an f32 factor, 3 conjugate gradients.
@@ -9595,7 +9671,8 @@ pub struct CGpuReport {
 /// driver's name, NUL-terminated, cut to fit. Field order is C ABI.
 #[repr(C)]
 pub struct CGpuInfo {
-    /// GpuBackend: 1 CUDA, 2 HIP, 4 Metal.
+    /// GpuBackend: 1 CUDA, 2 HIP, 4 Metal; 5 Other, a value newer than
+    /// this interface.
     pub backend: u32,
     pub index: u32,
     pub integrated: bool,
@@ -9619,6 +9696,7 @@ fn c_gpu_info(g: &arael::simple_lm::GpuInfo) -> CGpuInfo {
             GpuBackend::Hip => 2,
             GpuBackend::Cpu => 3,
             GpuBackend::Metal => 4,
+            _ => 5,
         },
         index: g.index as u32,
         integrated: g.integrated,
@@ -9662,6 +9740,7 @@ unsafe fn fill_plan(out: *mut CSchurPlan, p: &arael::simple_lm::SchurPlan) {
                     ReducedOrdering::Amd => 2,
                     ReducedOrdering::NestedDissection => 3,
                     ReducedOrdering::Natural => 4,
+                    _ => 5,
                 },
             },
             None => COptI32 { has: false, v: 0 },
@@ -9867,12 +9946,14 @@ pub unsafe extern "C" fn ba_problem_f32_result_gpu(d: *const ResultDetail, out: 
     use arael::simple_lm::{HostAssembly, GpuBackend, GpuSolve, GpuWide, GpuWork};
     let dd = &*d;
     let Some(g) = &dd.result.gpu else { return false };
+    // `_` arms: a value newer than this interface, its tag Other.
     *out = CGpuReport {
         backend: match g.backend {
             GpuBackend::Cuda => 1,
             GpuBackend::Hip => 2,
             GpuBackend::Cpu => 3,
             GpuBackend::Metal => 4,
+            _ => 5,
         },
         index: g.index as u32,
         name: dd.gpu_text[0].as_ptr(),
@@ -9881,23 +9962,27 @@ pub unsafe extern "C" fn ba_problem_f32_result_gpu(d: *const ResultDetail, out: 
         wide: match g.wide {
             GpuWide::F64 => 0,
             GpuWide::Df32 => 1,
+            _ => 3,
         },
         solve: match g.solve {
             None => 0,
             Some(GpuSolve::Factor { f32: false }) => 1,
             Some(GpuSolve::Factor { f32: true }) => 2,
             Some(GpuSolve::ConjugateGradients) => 3,
+            Some(_) => 4,
         },
         f32_system: g.f32_system,
         work: match &g.work {
             GpuWork::Unused => 0,
             GpuWork::Solves(_) => 1,
             GpuWork::Loop => 2,
+            _ => 3,
         },
         host_assembly: match &g.work {
             GpuWork::Solves(HostAssembly::Asked) => 1,
             GpuWork::Solves(HostAssembly::NoDeviceForm(_)) => 2,
             GpuWork::Solves(HostAssembly::NoF64) => 3,
+            GpuWork::Solves(_) => 4,
             _ => 0,
         },
         no_device_form: dd.gpu_text[2].as_ptr(),
@@ -10464,6 +10549,7 @@ pub unsafe extern "C" fn ba_problem_f32_cov_plan(c: *const BaProblemF32Cov, out:
             arael::covariance::CovOrdering::Amd => 1,
             arael::covariance::CovOrdering::NestedDissection => 2,
             arael::covariance::CovOrdering::Natural => 3,
+            _ => 4,
         },
         candidate_flops: match p.candidate_flops {
             Some((amd, nd)) => COptCandidateFlops {

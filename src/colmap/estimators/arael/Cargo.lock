@@ -23,8 +23,7 @@ dependencies = [
 [[package]]
 name = "arael"
 version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b93dc622c7c1a216fb7335cc7e249b8d638e57dc3a0d5761483422cc990163b2"
+source = "git+https://github.com/harakas/arael?rev=a306453b7248#a306453b724858283b51a990e073a4adbc93ad6d"
 dependencies = [
  "arael-faer",
  "arael-gpu",
@@ -46,8 +45,7 @@ dependencies = [
 [[package]]
 name = "arael-faer"
 version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69c2606143371d28071854f33be872ed0afeac804e93b89fa5aa7271fba69b36"
+source = "git+https://github.com/harakas/arael?rev=a306453b7248#a306453b724858283b51a990e073a4adbc93ad6d"
 dependencies = [
  "faer",
  "nano-gemm",
@@ -57,8 +55,7 @@ dependencies = [
 [[package]]
 name = "arael-gpu"
 version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06e25aafa7f0d9fb5690883d24efa784770d1735c24a03845d2bdf47e4158f2d"
+source = "git+https://github.com/harakas/arael?rev=a306453b7248#a306453b724858283b51a990e073a4adbc93ad6d"
 dependencies = [
  "arael-faer",
  "bytemuck",
@@ -73,8 +70,7 @@ dependencies = [
 [[package]]
 name = "arael-macros"
 version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "772e29ad0c33f6d9e959b11b7dc3538131ddbfeae778123d3ccdff5e5f035287"
+source = "git+https://github.com/harakas/arael?rev=a306453b7248#a306453b724858283b51a990e073a4adbc93ad6d"
 dependencies = [
  "arael-sym",
  "arael-sym-macros",
@@ -86,8 +82,7 @@ dependencies = [
 [[package]]
 name = "arael-sym"
 version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de372413c25f04211804374f913a5abc376940685def0b90d29df635e09476fc"
+source = "git+https://github.com/harakas/arael?rev=a306453b7248#a306453b724858283b51a990e073a4adbc93ad6d"
 dependencies = [
  "arael-sym-macros",
 ]
@@ -95,8 +90,7 @@ dependencies = [
 [[package]]
 name = "arael-sym-macros"
 version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "377f523a83a9ab853645fbef37b2530dae31b6d69884e565bc54a4fa12e16248"
+source = "git+https://github.com/harakas/arael?rev=a306453b7248#a306453b724858283b51a990e073a4adbc93ad6d"
 dependencies = [
  "proc-macro2",
  "quote",
