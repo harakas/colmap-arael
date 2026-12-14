@@ -244,6 +244,9 @@ def test_arael_ba_options_default_init() -> None:
     assert options.num_threads == -1
     assert options.schur_policy == pycolmap.AraelSchurPolicy.FORCE
     assert options.schur_solve == pycolmap.AraelSchurSolve.FACTORIZE
+    assert options.min_num_images_iterative_cpu == 1000
+    assert options.min_num_images_iterative_gpu == 1000
+    assert options.cg_tol == 1e-1
     assert options.max_cg_iterations == 200
     assert options.ordering == pycolmap.AraelOrdering.AUTO
     assert options.block_supernodal == pycolmap.AraelRouteMode.AUTO
@@ -271,6 +274,8 @@ def test_arael_ba_options_readwrite() -> None:
     assert options.schur_policy == pycolmap.AraelSchurPolicy.FORCE
     options.schur_solve = pycolmap.AraelSchurSolve.ITERATIVE
     assert options.schur_solve == pycolmap.AraelSchurSolve.ITERATIVE
+    options.schur_solve = pycolmap.AraelSchurSolve.AUTO
+    assert options.schur_solve == pycolmap.AraelSchurSolve.AUTO
     options.max_cg_iterations = 50
     assert options.max_cg_iterations == 50
     options.ordering = pycolmap.AraelOrdering.NESTED_DISSECTION

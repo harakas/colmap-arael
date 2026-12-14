@@ -1480,6 +1480,80 @@ TEST(AraelBundleAdjuster, WarningsReachTheLog) {
   EXPECT_TRUE(warnings.Has("mixed precision is ignored"));
 }
 
+// schur_solve AUTO factorizes below the host's image count and solves by
+// conjugate gradients from it; the GPU's count does not apply on the host.
+TEST(AraelBundleAdjuster, AutoSchurSolveOnTheHost) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  const int num_images = static_cast<int>(config.NumImages());
+  for (const bool iterative : {false, true}) {
+    SCOPED_TRACE(iterative);
+    BundleAdjustmentOptions options;
+    options.arael->schur_solve = AraelSchurSolve::AUTO;
+    options.arael->min_num_images_iterative_cpu =
+        iterative ? num_images : num_images + 1;
+    options.arael->min_num_images_iterative_gpu = iterative ? 1000 : 0;
+    Reconstruction solved = reconstruction;
+    const auto summary = SolveArael(options, config, solved);
+    EXPECT_EQ(summary->termination_type,
+              BundleAdjustmentTerminationType::CONVERGENCE);
+    const std::string& route = GetAraelSummary(summary.get()).linear_solver;
+    EXPECT_EQ(route.find("conjugate gradients") != std::string::npos,
+              iterative)
+        << route;
+  }
+}
+
+// On a GPU schur_solve AUTO picks by the GPU's image count, not the host's.
+// Runs on arael's CPU device, which needs no GPU, where the build has it.
+TEST(AraelBundleAdjuster, AutoSchurSolveOnAGpu) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  const int num_images = static_cast<int>(config.NumImages());
+  for (const bool iterative : {false, true}) {
+    SCOPED_TRACE(iterative);
+    BundleAdjustmentOptions options;
+    options.arael->gpu = AraelGpu::CPU;
+    options.arael->schur_solve = AraelSchurSolve::AUTO;
+    options.arael->min_num_images_iterative_gpu =
+        iterative ? num_images : num_images + 1;
+    options.arael->min_num_images_iterative_cpu = iterative ? 1000 : 0;
+    Reconstruction solved = reconstruction;
+    std::shared_ptr<BundleAdjustmentSummary> summary;
+    try {
+      summary = SolveArael(options, config, solved);
+    } catch (const std::invalid_argument& error) {
+      GTEST_SKIP() << error.what();
+    }
+    EXPECT_EQ(summary->termination_type,
+              BundleAdjustmentTerminationType::CONVERGENCE);
+    const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+    EXPECT_FALSE(s.gpu.empty());
+    EXPECT_EQ(s.linear_solver.find("conjugate gradients") != std::string::npos,
+              iterative)
+        << s.linear_solver;
+  }
+}
+
+// cg_tol reaches the solve: a looser tolerance takes fewer CG iterations.
+TEST(AraelBundleAdjuster, CgTolerance) {
+  BundleAdjustmentConfig config;
+  const Reconstruction reconstruction = CancellationReconstruction(&config);
+  const auto cg_iterations = [&](const double tol) {
+    BundleAdjustmentOptions options;
+    options.arael->schur_solve = AraelSchurSolve::ITERATIVE;
+    options.arael->cg_tol = tol;
+    options.arael->max_num_iterations = 1;
+    Reconstruction solved = reconstruction;
+    const auto summary = SolveArael(options, config, solved);
+    const std::string& route = GetAraelSummary(summary.get()).linear_solver;
+    const size_t at = route.find("conjugate gradients, ");
+    EXPECT_NE(at, std::string::npos) << route;
+    return std::stoi(route.substr(at + 21));
+  };
+  EXPECT_LT(cg_iterations(1e-1), cg_iterations(1e-12));
+}
+
 // A problem without observations has no gauge to hold: the adjuster of an
 // empty config is built and solved without a warning.
 TEST(AraelBundleAdjuster, EmptyProblemHasNoGaugeToHold) {
