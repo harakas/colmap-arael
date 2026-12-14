@@ -45,9 +45,10 @@ MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelSchurPolicy, 0, AUTO, FORCE, NEVER);
 
 // How the reduced camera system is solved: factorized, or by
 // preconditioned conjugate gradients on the assembled reduced system
-// or on its implicit form. The iterative choices need a reduction.
+// or on its implicit form, or AUTO: factorized below an image count,
+// ITERATIVE from it. The iterative choices need a reduction.
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(
-    AraelSchurSolve, 0, FACTORIZE, ITERATIVE, ITERATIVE_IMPLICIT);
+    AraelSchurSolve, 0, FACTORIZE, ITERATIVE, ITERATIVE_IMPLICIT, AUTO);
 
 // Elimination ordering of the factorized system.
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(
@@ -127,6 +128,17 @@ struct AraelBundleAdjustmentOptions {
   // weighing of the two routes costs more than it ever saves.
   AraelSchurPolicy schur_policy = AraelSchurPolicy::FORCE;
   AraelSchurSolve schur_solve = AraelSchurSolve::FACTORIZE;
+  // Image count (the images in a solve's config) from which schur_solve
+  // AUTO solves the reduced system by conjugate gradients, on the host and
+  // on a GPU; below it AUTO factorizes. Unused by the other schur_solve
+  // values.
+  int min_num_images_iterative_cpu = 1000;
+  int min_num_images_iterative_gpu = 1000;
+  // Conjugate-gradient tolerance: a solve stops once the preconditioned
+  // residual r^T M^-1 r is this fraction of its starting value (1e-1: the
+  // residual norm down by about a third). Tighter tolerances cost more CG
+  // iterations than they save LM attempts.
+  double cg_tol = 1e-1;
   // Iteration cap of the conjugate-gradient solves.
   int max_cg_iterations = 200;
   AraelOrdering ordering = AraelOrdering::AUTO;
@@ -178,6 +190,9 @@ struct AraelBundleAdjustmentOptions {
   bool Check() const {
     CHECK_OPTION_GT(max_num_iterations, 0);
     CHECK_OPTION(num_threads == -1 || num_threads > 0);
+    CHECK_OPTION_GE(min_num_images_iterative_cpu, 0);
+    CHECK_OPTION_GE(min_num_images_iterative_gpu, 0);
+    CHECK_OPTION_GT(cg_tol, 0);
     CHECK_OPTION_GT(max_cg_iterations, 0);
     CHECK_OPTION_GE(max_refinements, 0);
     CHECK_OPTION_GT(refine_tol, 0);

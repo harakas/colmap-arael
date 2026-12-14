@@ -122,7 +122,9 @@ The backend's options:
 | `BundleAdjustmentArael.min_diagonal` | 1e-6 | floor under the damping scale of a parameter without curvature |
 | `BundleAdjustmentArael.num_threads` | -1 | threads for every stage of the solve; -1 is every core, and the mappers pass their own thread count |
 | `BundleAdjustmentArael.schur_policy` | `FORCE` | eliminate the points before factorizing (`AUTO`, `FORCE`, `NEVER`) |
-| `BundleAdjustmentArael.schur_solve` | `FACTORIZE` | how the reduced camera system is solved (`FACTORIZE`, `ITERATIVE`, `ITERATIVE_IMPLICIT`) |
+| `BundleAdjustmentArael.schur_solve` | `FACTORIZE` | how the reduced camera system is solved (`FACTORIZE`, `ITERATIVE`, `ITERATIVE_IMPLICIT`, or `AUTO`: `FACTORIZE` below `min_num_images_iterative_cpu` or `_gpu` images, `ITERATIVE` from there) |
+| `BundleAdjustmentArael.min_num_images_iterative_cpu`, `_gpu` | 1000, 1000 | image count from which `schur_solve AUTO` solves the reduced system by conjugate gradients, on the host and on a GPU; unused by the other `schur_solve` values |
+| `BundleAdjustmentArael.cg_tol` | 1e-1 | conjugate-gradient tolerance: the fraction of its starting value the preconditioned residual falls to |
 | `BundleAdjustmentArael.max_cg_iterations` | 200 | iteration cap of the conjugate-gradient solves |
 | `BundleAdjustmentArael.ordering` | `AUTO` | elimination ordering (`AUTO`, `AMD`, `MARGINALIZE_FIRST`, `NATURAL`, `NESTED_DISSECTION`) |
 | `BundleAdjustmentArael.block_supernodal`, `.envelope` | `AUTO` | the reduced system's factorization route (`AUTO`, `ALWAYS`, `NEVER`) |

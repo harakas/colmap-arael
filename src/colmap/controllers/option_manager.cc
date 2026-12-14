@@ -839,6 +839,12 @@ void OptionManager::AddBundleAdjustmentOptions() {
                        AraelSchurSolveToString,
                        AraelSchurSolveFromString,
                        EnumHelpText(AraelSchurSolveStrings()));
+  AddDefaultOption("BundleAdjustmentArael.min_num_images_iterative_cpu",
+                   &bundle_adjustment->arael->min_num_images_iterative_cpu);
+  AddDefaultOption("BundleAdjustmentArael.min_num_images_iterative_gpu",
+                   &bundle_adjustment->arael->min_num_images_iterative_gpu);
+  AddDefaultOption("BundleAdjustmentArael.cg_tol",
+                   &bundle_adjustment->arael->cg_tol);
   AddDefaultOption("BundleAdjustmentArael.max_cg_iterations",
                    &bundle_adjustment->arael->max_cg_iterations);
   AddDefaultEnumOption("BundleAdjustmentArael.ordering",

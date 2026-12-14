@@ -478,9 +478,11 @@ const arael::option<arael::GpuInfo>& DetectedGpu() {
   return gpu;
 }
 
+// The sparse backend's options for a solve of `num_images` images (those
+// in its config; schur_solve AUTO picks by them).
 template <typename M>
 typename M::SparseOptions CreateSparseOptions(
-    const AraelBundleAdjustmentOptions& options) {
+    const AraelBundleAdjustmentOptions& options, size_t num_images) {
   typename M::SparseOptions sparse;
   switch (options.schur_policy) {
     case AraelSchurPolicy::AUTO:
@@ -495,6 +497,7 @@ typename M::SparseOptions CreateSparseOptions(
   }
   switch (options.schur_solve) {
     case AraelSchurSolve::FACTORIZE:
+    case AraelSchurSolve::AUTO:  // Settled at the end, once the GPU is.
       sparse.schur_solve = arael::SchurMethod::Factorize;
       break;
     case AraelSchurSolve::ITERATIVE:
@@ -504,6 +507,7 @@ typename M::SparseOptions CreateSparseOptions(
       sparse.schur_solve = arael::SchurMethod::IterativeImplicit;
       break;
   }
+  sparse.cg_tol = options.cg_tol;
   sparse.cg_max_iters = options.max_cg_iterations;
   switch (options.ordering) {
     case AraelOrdering::AUTO:
@@ -604,6 +608,20 @@ typename M::SparseOptions CreateSparseOptions(
     case AraelGpuWide::DF32:
       sparse.gpu_wide = arael::GpuWide::Df32;
       break;
+  }
+  if (options.schur_solve == AraelSchurSolve::AUTO) {
+    const bool on_gpu = sparse.gpu != arael::GpuBackend::None;
+    const int min_images = on_gpu ? options.min_num_images_iterative_gpu
+                                  : options.min_num_images_iterative_cpu;
+    if (num_images >= static_cast<size_t>(min_images)) {
+      sparse.schur_solve = arael::SchurMethod::Iterative;
+      LOG_FIRST_N(INFO, 1)
+          << "arael bundle adjustment: " << num_images
+          << " images, the reduced system solved by conjugate gradients "
+             "(BundleAdjustmentArael.schur_solve AUTO, from "
+          << min_images << " images " << (on_gpu ? "on a GPU" : "on the host")
+          << ")";
+    }
   }
   return sparse;
 }
@@ -986,7 +1004,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
     lm_config.observer_user = &attempts;
 
     typename M::SparseOptions sparse_options =
-        CreateSparseOptions<M>(arael_options);
+        CreateSparseOptions<M>(arael_options, config_.NumImages());
     if (sparse_options.schur == arael::SchurPolicy::Force &&
         !HasVariablePoint()) {
       // A forced reduction with nothing to eliminate is an error in

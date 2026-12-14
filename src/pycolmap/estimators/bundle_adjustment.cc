@@ -425,7 +425,8 @@ void BindBundleAdjuster(py::module& m) {
       py::enum_<AraelSchurSolve>(m, "AraelSchurSolve")
           .value("FACTORIZE", AraelSchurSolve::FACTORIZE)
           .value("ITERATIVE", AraelSchurSolve::ITERATIVE)
-          .value("ITERATIVE_IMPLICIT", AraelSchurSolve::ITERATIVE_IMPLICIT);
+          .value("ITERATIVE_IMPLICIT", AraelSchurSolve::ITERATIVE_IMPLICIT)
+          .value("AUTO", AraelSchurSolve::AUTO);
   AddStringToEnumConstructor(PyAraelSchurSolve);
 
   auto PyAraelOrdering =
@@ -533,7 +534,24 @@ void BindBundleAdjuster(py::module& m) {
                          &AraelBAOpts::schur_solve,
                          "How the reduced camera system is solved: "
                          "factorized, or conjugate gradients on the "
-                         "assembled or the implicit reduced system.")
+                         "assembled or the implicit reduced system, or "
+                         "AUTO: factorized below an image count, conjugate "
+                         "gradients from it.")
+          .def_readwrite("min_num_images_iterative_cpu",
+                         &AraelBAOpts::min_num_images_iterative_cpu,
+                         "Image count from which schur_solve AUTO solves "
+                         "the reduced system by conjugate gradients on "
+                         "the host; unused by the other schur_solve values.")
+          .def_readwrite("min_num_images_iterative_gpu",
+                         &AraelBAOpts::min_num_images_iterative_gpu,
+                         "Image count from which schur_solve AUTO solves "
+                         "the reduced system by conjugate gradients on "
+                         "a GPU; unused by the other schur_solve values.")
+          .def_readwrite("cg_tol",
+                         &AraelBAOpts::cg_tol,
+                         "Conjugate-gradient tolerance: the fraction of its "
+                         "starting value the preconditioned residual "
+                         "r^T M^-1 r falls to.")
           .def_readwrite("max_cg_iterations",
                          &AraelBAOpts::max_cg_iterations,
                          "Iteration cap of the conjugate-gradient solves.")
