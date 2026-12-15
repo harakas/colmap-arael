@@ -204,8 +204,9 @@ struct BundleAdjustmentOptions : public BundleAdjustmentBackendOptions {
   bool print_summary = true;
 
   // Path of a file every solve appends one line of JSON to: the backend,
-  // the call site, the problem size, the iterations, the costs, the
-  // termination, the threads and the time. Empty for none.
+  // the call site, the problem size, the iterations, the termination, the
+  // time and the backend's own fields (the costs, the threads). Empty for
+  // none.
   std::string report_path;
   // The call site named in the record: "local", "global", "pose".
   std::string report_site;

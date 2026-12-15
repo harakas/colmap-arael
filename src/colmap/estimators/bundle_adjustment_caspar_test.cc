@@ -7,6 +7,10 @@
 #include "colmap/scene/reconstruction_matchers.h"
 #include "colmap/scene/synthetic.h"
 #include "colmap/sensor/models.h"
+#include "colmap/util/testing.h"
+
+#include <fstream>
+#include <limits>
 
 #include <gtest/gtest.h>
 
@@ -614,6 +618,79 @@ TEST(DefaultBundleAdjuster, FreeGaugeMatchesConstantPose) {
                                  /*max_proj_center_error=*/0.1,
                                  /*max_scale_error=*/std::nullopt,
                                  /*num_obs_tolerance=*/0.0));
+}
+
+TEST(CasparSolveRecord, Fields) {
+  caspar::SolveResult result;
+  result.initial_score = std::numeric_limits<double>::quiet_NaN();
+  result.final_score = 2.5;
+  result.iteration_count = 3;
+  result.runtime = 0.25;
+  result.exit_reason = caspar::ExitReason::CONVERGED_DIAG_EXIT;
+
+  std::string line =
+      CasparSolveRecord(result, "local", "bundle adjustment", 40, 0.5);
+  EXPECT_NE(line.find("\"backend\": \"caspar\""), std::string::npos);
+  EXPECT_NE(line.find("\"site\": \"local\""), std::string::npos);
+  EXPECT_NE(line.find("\"residuals\": 40"), std::string::npos);
+  EXPECT_NE(line.find("\"iterations\": 3"), std::string::npos);
+  EXPECT_EQ(line.find("\"accepted\""), std::string::npos);
+  EXPECT_NE(line.find("\"initial_score\": null"), std::string::npos);
+  EXPECT_NE(line.find("\"final_score\": 2.5"), std::string::npos);
+  EXPECT_NE(line.find("\"termination\": \"CONVERGENCE\""), std::string::npos);
+  EXPECT_NE(line.find("\"exit_reason\": \"CONVERGED_DIAG_EXIT\""),
+            std::string::npos);
+  EXPECT_NE(line.find("\"time\": 0.5"), std::string::npos);
+  EXPECT_NE(line.find("\"solve_time\": 0.25"), std::string::npos);
+  EXPECT_EQ(line.find("nan"), std::string::npos);
+
+  for (const bool accepted : {true, false, true}) {
+    caspar::IterationData it{};
+    it.step_accepted = accepted;
+    result.iterations.push_back(it);
+  }
+  result.exit_reason = caspar::ExitReason::MAX_ITERATIONS;
+  line = CasparSolveRecord(result, "local", "bundle adjustment", 40, 0.5);
+  EXPECT_NE(line.find("\"accepted\": 2"), std::string::npos);
+  EXPECT_NE(line.find("\"termination\": \"NO_CONVERGENCE\""),
+            std::string::npos);
+}
+
+TEST(DefaultBundleAdjuster, SolveRecord) {
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 2;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 1;
+  synthetic_dataset_options.num_points3D = 50;
+  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
+
+  BundleAdjustmentConfig config;
+  config.AddImage(1);
+  config.AddImage(2);
+
+  BundleAdjustmentOptions options;
+  options.print_summary = false;
+  options.report_path = (CreateTestDir() / "ba_report.jsonl").string();
+  options.report_site = "global";
+  for (int i = 0; i < 2; ++i) {
+    const auto summary =
+        CreateDefaultCasparBundleAdjuster(options, config, reconstruction)
+            ->Solve();
+    ASSERT_NE(summary->termination_type,
+              BundleAdjustmentTerminationType::FAILURE);
+  }
+
+  std::ifstream file(options.report_path);
+  std::vector<std::string> lines;
+  for (std::string line; std::getline(file, line);) {
+    lines.push_back(line);
+  }
+  ASSERT_EQ(lines.size(), 2);
+  EXPECT_NE(lines[0].find("\"backend\": \"caspar\""), std::string::npos);
+  EXPECT_NE(lines[0].find("\"site\": \"global\""), std::string::npos);
+  EXPECT_NE(lines[0].find("\"residuals\": 200"), std::string::npos);
+  EXPECT_NE(lines[0].find("\"time\": "), std::string::npos);
 }
 
 }  // namespace

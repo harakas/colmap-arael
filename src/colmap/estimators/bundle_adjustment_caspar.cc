@@ -14,6 +14,11 @@
 #include "colmap/estimators/caspar/caspar_model_adapter.h"
 #endif
 
+#include <algorithm>
+#include <chrono>
+#include <iomanip>
+#include <sstream>
+
 namespace colmap {
 #ifdef CASPAR_ENABLED
 namespace {
@@ -851,6 +856,7 @@ class CasparBundleAdjuster : public BundleAdjuster {
         static_cast<size_t>(gpu_index >= 0 ? gpu_index : FindBestCudaDevice());
     LogFactorDistribution();
 
+    const auto solve_start = std::chrono::steady_clock::now();
     auto solver = CreateSolver(params, BuildSizing(), device_id);
     SetupSolverData(solver);
     const bool collect_iters =
@@ -858,10 +864,22 @@ class CasparBundleAdjuster : public BundleAdjuster {
     caspar::SolveResult result = solver.solve(
         /*print_progress=*/VLOG_IS_ON(2), /*verbose_logging=*/collect_iters);
     ReadSolverResults(solver);
+    const double wall_time = std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - solve_start)
+                                 .count();
     WriteResultsToReconstruction();
 
     auto summary = CasparBundleAdjustmentSummary::Create(result);
     summary->num_residuals = ComputeTotalResiduals();
+    if (!options_.report_path.empty()) {
+      AppendBundleAdjustmentRecord(
+          options_.report_path,
+          CasparSolveRecord(result,
+                            options_.report_site,
+                            "bundle adjustment",
+                            summary->num_residuals,
+                            wall_time));
+    }
     return summary;
   }
 
@@ -895,6 +913,52 @@ class CasparBundleAdjuster : public BundleAdjuster {
   FlatHashMap<point3D_t, size_t> point3D_num_observations_;
 };
 }  // namespace
+
+std::string CasparSolveRecord(const caspar::SolveResult& result,
+                              const std::string& site,
+                              const std::string& kind,
+                              size_t num_residuals,
+                              double time) {
+  const char* exit_reason = "UNKNOWN";
+  const char* termination = "FAILURE";
+  switch (result.exit_reason) {
+    case caspar::ExitReason::MAX_ITERATIONS:
+      exit_reason = "MAX_ITERATIONS";
+      termination = "NO_CONVERGENCE";
+      break;
+    case caspar::ExitReason::CONVERGED_SCORE_THRESHOLD:
+      exit_reason = "CONVERGED_SCORE_THRESHOLD";
+      termination = "CONVERGENCE";
+      break;
+    case caspar::ExitReason::CONVERGED_DIAG_EXIT:
+      exit_reason = "CONVERGED_DIAG_EXIT";
+      termination = "CONVERGENCE";
+      break;
+  }
+  std::ostringstream line;
+  line << std::setprecision(17);
+  line << "{\"backend\": \"caspar\", \"kind\": " << JsonQuoted(kind)
+       << ", \"site\": " << JsonQuoted(site)
+       << ", \"residuals\": " << num_residuals
+       << ", \"iterations\": " << result.iteration_count;
+  if (!result.iterations.empty()) {
+    line << ", \"accepted\": "
+         << std::count_if(result.iterations.begin(),
+                          result.iterations.end(),
+                          [](const caspar::IterationData& it) {
+                            return it.step_accepted;
+                          });
+  }
+  line << ", \"initial_score\": " << JsonNumber(result.initial_score)
+       << ", \"final_score\": " << JsonNumber(result.final_score)
+       << ", \"termination\": " << JsonQuoted(termination)
+       << ", \"exit_reason\": " << JsonQuoted(exit_reason)
+       << ", \"precision\": "
+       << JsonQuoted(sizeof(StorageType) == sizeof(double) ? "f64" : "f32")
+       << ", \"time\": " << JsonNumber(time)
+       << ", \"solve_time\": " << JsonNumber(result.runtime) << "}";
+  return line.str();
+}
 
 std::shared_ptr<CasparBundleAdjustmentSummary>
 CasparBundleAdjustmentSummary::Create(

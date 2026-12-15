@@ -126,5 +126,20 @@ struct CasparBundleAdjustmentSummary : public BundleAdjustmentSummary {
   double initial_score = 0.0;
   std::vector<caspar::IterationData> iterations;
 };
+
+// One line of JSON for BundleAdjustmentOptions::report_path: the call
+// site, the kind of problem, the residual count, the iterations, the
+// accepted steps (only when iteration data is collected), Caspar's initial
+// and final score (the sum of squared residuals, twice a Ceres cost), the
+// termination as a BundleAdjustmentTerminationType name, Caspar's exit
+// reason, the precision and two times. `time` is the wall time from
+// creating the solver to reading its results back; `solve_time` is
+// Caspar's own time of the iterations. A non-finite value is written as
+// null.
+std::string CasparSolveRecord(const caspar::SolveResult& result,
+                              const std::string& site,
+                              const std::string& kind,
+                              size_t num_residuals,
+                              double time);
 #endif
 }  // namespace colmap
