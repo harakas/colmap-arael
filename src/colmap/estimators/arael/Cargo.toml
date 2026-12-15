@@ -60,4 +60,4 @@ opt-level = 3
 # is generated for it (failure kinds NanCost and CostJump with their costs,
 # the status and failure kind Other).
 [patch.crates-io]
-arael = { git = "https://github.com/harakas/arael", rev = "a306453b7248" }
+arael = { git = "https://github.com/harakas/arael", rev = "666f995947f3" }
