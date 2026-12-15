@@ -151,10 +151,12 @@ termination, the linear solver's route, what ran on the GPU, wall time
 and, with a record or at log level 3, the per-phase times.
 
 **Records.** `--BundleAdjustment.report_path <file>` appends one JSON
-line per bundle adjustment of either backend: call site, backend,
-problem size, iterations, costs, termination, threads, time; for arael
-also the attempts that were not accepted, what the threads and the GPU
-did, and where the setup time went.
+line per bundle adjustment of the Ceres, arael and Caspar backends: call
+site, backend, problem size, iterations, termination and time. Ceres and
+arael add the costs and threads; arael also the attempts that were not
+accepted, what the threads and the GPU did, and where the setup time
+went; Caspar its initial and final score (twice a cost), exit reason,
+precision and the time of its iterations.
 The reconstruction benchmark (`benchmark/reconstruction/evaluate.py`)
 takes `--ba_backend arael` and `--ba_report`.
 
@@ -493,7 +495,7 @@ median 0.00, the same number of images on 74 of the 76 runs.
 - Solves on a GPU: the `ARAEL_GPU` runtimes, the GPU options of the
   incremental and the global mapper, the GPU selectors in the GUI,
   `arael_available_gpus` in pycolmap.
-- Bundle adjustment records for both backends
+- Bundle adjustment records for the Ceres, arael and Caspar backends
   (`BundleAdjustment.report_path`).
 - The mappers pass their thread count to every solve, and the
   incremental mapper also the record path and the backend options and
