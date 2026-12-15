@@ -245,6 +245,18 @@ cargo run --release --features gpu-cuda --example replay -- <case>.json \
     [--gpu none|cuda|hip|cpu] [--mixed on|off] [--threads N] [--verbose] [--rounds N]
 ```
 
+Two more examples take a directory of saved cases. `recenter --bench`
+times its global solves on CUDA, assembly on the device; `schur_bench`
+solves them with the reduced system factorized and with conjugate
+gradients, on the host or on CUDA. Their headers list the other modes
+and the columns.
+
+```
+cargo run --release --features f32,gpu-cuda --example recenter -- --bench <dir> [f32|f64] [reps]
+cargo run --release --features f32,gpu-cuda --example schur_bench -- \
+    <dir> f64|f32 host|gpu [stride] [cg tol] [cg cap]
+```
+
 ## Benchmark
 
 Two tables with different claims: the solver table times the backends
