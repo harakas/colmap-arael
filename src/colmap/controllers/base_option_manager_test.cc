@@ -579,6 +579,59 @@ TEST(BaseOptionManager, EnumOptionNonDefaultInitialValue) {
   EXPECT_EQ(options.test_enum_value, TestEnumType::VALUE_B);
 }
 
+// An enum option in a sub-object that ResetOptions replaces, as
+// OptionManager's bundle_adjustment->arael is. The replaced sub-objects are
+// kept alive, so that a registration left from before the reset writes into
+// one of them visibly instead of into freed memory.
+class TestEnumSubObjectOptionManager : public BaseOptionManager {
+ public:
+  struct Sub {
+    TestEnumType value = TestEnumType::VALUE_A;
+  };
+
+  TestEnumSubObjectOptionManager()
+      : BaseOptionManager(/*add_project_options=*/false) {
+    AddAllOptions();
+  }
+
+  void ResetOptions(bool reset_paths) override {
+    replaced.push_back(sub);
+    sub = std::make_shared<Sub>();
+    BaseOptionManager::ResetOptions(reset_paths);
+  }
+
+  size_t NumEnumOptions() const { return enum_options_.size(); }
+
+  std::shared_ptr<Sub> sub = std::make_shared<Sub>();
+  std::vector<std::shared_ptr<Sub>> replaced;
+
+ protected:
+  void AddAllOptions() override {
+    BaseOptionManager::AddAllOptions();
+    AddDefaultEnumOption(
+        "test_enum", &sub->value, TestEnumTypeToString, TestEnumTypeFromString);
+  }
+};
+
+TEST(BaseOptionManager, ResetOptionsDropsEnumOptionsOfReplacedObjects) {
+  const auto test_dir = CreateTestDir();
+  const auto config_path = test_dir / "config.ini";
+
+  TestEnumSubObjectOptionManager options;
+  options.sub->value = TestEnumType::VALUE_C;
+  options.Write(config_path);
+
+  options.ResetOptions(/*reset_paths=*/true);
+  EXPECT_EQ(options.NumEnumOptions(), 1);
+  ASSERT_EQ(options.replaced.size(), 1);
+  EXPECT_EQ(options.sub->value, TestEnumType::VALUE_A);
+
+  options.replaced[0]->value = TestEnumType::VALUE_B;
+  ASSERT_TRUE(options.Read(config_path));
+  EXPECT_EQ(options.sub->value, TestEnumType::VALUE_C);
+  EXPECT_EQ(options.replaced[0]->value, TestEnumType::VALUE_B);
+}
+
 TEST(BaseOptionManager, LogOptions) {
   BaseOptionManager options;
   options.AddLogOptions();
