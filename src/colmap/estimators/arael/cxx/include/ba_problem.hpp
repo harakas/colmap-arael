@@ -67,6 +67,8 @@ using FaerOrdering [[deprecated("renamed to SolveOrdering")]] = arael::SolveOrde
 using arael::EnvelopeMode;
 using arael::BlockSupernodalMode;
 using arael::SchurMethod;
+using arael::SchurGrouping;
+using arael::SchurGroupingStatus;
 using SchurSolve [[deprecated("renamed to SchurMethod")]] = arael::SchurMethod;
 using arael::GpuBackend;
 using arael::GpuWide;
@@ -833,6 +835,7 @@ const char* ba_problem_validate(BaProblem*);
 void ba_problem_set_log_level(uint32_t);
 void ba_problem_set_log_sink(void (*)(void*, uint32_t, const char*), void*);
 void ba_problem_pool_shutdown(void);
+void ba_problem_gpu_flush(void);
 void ba_problem_arael_version(AraelVersion*);
 uint64_t ba_problem_gpu_available(GpuInfo*, uint64_t);
 bool ba_problem_gpu_detect(GpuInfo*);
@@ -913,6 +916,13 @@ inline AraelVersion arael_version() {
     AraelVersion v{};
     ffi::ba_problem_arael_version(&v);
     return v;
+}
+
+/// Clears cached modules and kernels on all devices of this model's
+/// library; another library keeps its own. Active solvers and graphs
+/// keep their kernels. Leaves the disk cache intact.
+inline void flush_gpu_kernels() {
+    ffi::ba_problem_gpu_flush();
 }
 
 /// The machine's GPUs among the runtimes the interface was built with

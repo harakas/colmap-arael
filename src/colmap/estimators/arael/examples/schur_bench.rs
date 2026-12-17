@@ -27,6 +27,9 @@ fn main() {
 }
 
 #[cfg(all(feature = "f32", feature = "gpu-cuda"))]
+mod common;
+
+#[cfg(all(feature = "f32", feature = "gpu-cuda"))]
 mod bench {
     use arael::simple_lm::{
         GpuBackend, GpuDevice, LmConfig, LmProblem, SchurMethod, SchurPolicy,
@@ -130,6 +133,7 @@ mod bench {
                     }
                 }
                 let cfg = lm_config::<$scalar>(&settings["lm"]).with_gather_timing(true);
+                let factorize = factorize.clone().with_schur_grouping(crate::common::grouping(&settings["sparse"]));
                 solved += 1;
                 // METHOD=factorize|cg: one method only, once, for a profiler.
                 if let Ok(method) = std::env::var("METHOD") {

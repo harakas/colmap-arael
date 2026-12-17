@@ -32,6 +32,9 @@
 //! sweep and by the assembly, and the two gaps to the reference in parts
 //! per million of the cost.
 
+#[cfg(all(feature = "f32", feature = "gpu-cuda"))]
+mod common;
+
 #[cfg(not(feature = "f32"))]
 fn main() {
     eprintln!("recenter needs the f32 model: --features f32");
@@ -396,6 +399,7 @@ mod probe {
             let cfg = lm_config::<f32>(&settings["lm"]);
             let options = SparseFaerOptions::auto()
                 .with_policy(SchurPolicy::Force)
+                .with_schur_grouping(crate::common::grouping(&settings["sparse"]))
                 .with_gpu(Some(GpuDevice::shared(GpuBackend::Cuda, 0)))
                 .with_gpu_assembly(true);
             let mut solver = SparseFaer::<f32>::from_options(&options);
@@ -455,6 +459,7 @@ mod probe {
                 let settings: Value = serde_json::from_str(&std::fs::read_to_string(
                     format!("{}.solve.json", case.strip_suffix(".json").unwrap())).unwrap()).unwrap();
                 let cfg = lm_config::<$scalar>(&settings["lm"]).with_gather_timing(true);
+                let options = options.clone().with_schur_grouping(crate::common::grouping(&settings["sparse"]));
                 let (mut solve, mut asm, mut att) = (vec![], vec![], vec![]);
                 let (mut its, mut asm_n, mut att_n, mut end) = (0, 0, 0, f64::NAN);
                 for rep in 0..$reps + usize::from(k == 0) {

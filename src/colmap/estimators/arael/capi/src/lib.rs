@@ -529,6 +529,10 @@ pub struct CSparseOptions {
     /// Where the GPU assembly writes the model's data (GpuStaging):
     /// 0 pinned host memory (the default), 1 ordinary host memory.
     pub gpu_staging: u32,
+    /// Pairing of kept blocks. Zero is Off and one is Auto.
+    pub schur_grouping: u32,
+    pub schur_grouping_max_width: u32,
+    pub schur_grouping_l2_factor: f64,
 }
 
 impl CSparseOptions {
@@ -572,6 +576,13 @@ impl CSparseOptions {
         let width = self.envelope_panel_width;
         let opts = SparseFaerOptions::auto()
             .with_policy(policy)
+            .with_schur_grouping_max_width(self.schur_grouping_max_width as usize)
+            .with_schur_grouping_l2_factor(self.schur_grouping_l2_factor)
+            .with_schur_grouping(match self.schur_grouping {
+                0 => arael::simple_lm::SchurGrouping::Off,
+                1 => arael::simple_lm::SchurGrouping::Auto,
+                t => panic!("unknown schur grouping tag {t}"),
+            })
             .with_ordering(ordering)
             .with_envelope_schur(envelope)
             .with_envelope_panel_width((width > 0).then_some(width as usize))
@@ -687,6 +698,12 @@ pub unsafe extern "C" fn ba_problem_sparse_options(out: *mut CSparseOptions) {
             None | Some(arael::simple_lm::GpuStaging::Pinned) => 0,
             Some(arael::simple_lm::GpuStaging::Pageable) => 1,
         },
+        schur_grouping: match d.schur_grouping {
+            arael::simple_lm::SchurGrouping::Off => 0,
+            arael::simple_lm::SchurGrouping::Auto => 1,
+        },
+        schur_grouping_max_width: d.schur_grouping_max_width as u32,
+        schur_grouping_l2_factor: d.schur_grouping_l2_factor,
     };
 }
 
@@ -1083,6 +1100,10 @@ pub struct CSchurPlan {
     /// Damped solves that ended above the refinement tolerance, under
     /// mixed_precision.
     pub refinement_shortfalls: COptU32,
+    pub grouped_pairs: u32,
+    pub grouping_status: u32,
+    pub grouping_candidates: u32,
+    pub grouping_width: u32,
 }
 
 /// Mirror of arael's GpuReport: what a solve did on the GPU it was given.
@@ -1165,6 +1186,10 @@ unsafe fn fill_plan(out: *mut CSchurPlan, p: &arael::simple_lm::SchurPlan) {
         eliminated_blocks: p.eliminated_blocks as u32,
         eliminated_params: p.eliminated_params as u32,
         kept_params: p.kept_params as u32,
+        grouped_pairs: p.grouped_pairs as u32,
+        grouping_status: p.grouping.status as u32,
+        grouping_candidates: p.grouping.candidates as u32,
+        grouping_width: p.grouping.width as u32,
         fill_ratio: od(p.fill_ratio),
         route_flops: match p.route_flops {
             Some((reduced, full)) => COptRouteFlops {
@@ -1657,6 +1682,12 @@ pub extern "C" fn ba_problem_set_log_sink(sink: Option<CLogSinkFn>, user: *mut c
 #[no_mangle]
 pub extern "C" fn ba_problem_pool_shutdown() {
     arael::pool::shutdown();
+}
+
+/// Clears cached modules and kernels on all devices of this library.
+#[no_mangle]
+pub extern "C" fn ba_problem_gpu_flush() {
+    arael::simple_lm::GpuDevice::flush();
 }
 
 /// The arael version the shim was built with; `pre` points at a static
@@ -9079,6 +9110,10 @@ pub struct CSparseOptions {
     /// Where the GPU assembly writes the model's data (GpuStaging):
     /// 0 pinned host memory (the default), 1 ordinary host memory.
     pub gpu_staging: u32,
+    /// Pairing of kept blocks. Zero is Off and one is Auto.
+    pub schur_grouping: u32,
+    pub schur_grouping_max_width: u32,
+    pub schur_grouping_l2_factor: f64,
 }
 
 impl CSparseOptions {
@@ -9122,6 +9157,13 @@ impl CSparseOptions {
         let width = self.envelope_panel_width;
         let opts = SparseFaerOptions::auto()
             .with_policy(policy)
+            .with_schur_grouping_max_width(self.schur_grouping_max_width as usize)
+            .with_schur_grouping_l2_factor(self.schur_grouping_l2_factor)
+            .with_schur_grouping(match self.schur_grouping {
+                0 => arael::simple_lm::SchurGrouping::Off,
+                1 => arael::simple_lm::SchurGrouping::Auto,
+                t => panic!("unknown schur grouping tag {t}"),
+            })
             .with_ordering(ordering)
             .with_envelope_schur(envelope)
             .with_envelope_panel_width((width > 0).then_some(width as usize))
@@ -9237,6 +9279,12 @@ pub unsafe extern "C" fn ba_problem_f32_sparse_options(out: *mut CSparseOptions)
             None | Some(arael::simple_lm::GpuStaging::Pinned) => 0,
             Some(arael::simple_lm::GpuStaging::Pageable) => 1,
         },
+        schur_grouping: match d.schur_grouping {
+            arael::simple_lm::SchurGrouping::Off => 0,
+            arael::simple_lm::SchurGrouping::Auto => 1,
+        },
+        schur_grouping_max_width: d.schur_grouping_max_width as u32,
+        schur_grouping_l2_factor: d.schur_grouping_l2_factor,
     };
 }
 
@@ -9633,6 +9681,10 @@ pub struct CSchurPlan {
     /// Damped solves that ended above the refinement tolerance, under
     /// mixed_precision.
     pub refinement_shortfalls: COptU32,
+    pub grouped_pairs: u32,
+    pub grouping_status: u32,
+    pub grouping_candidates: u32,
+    pub grouping_width: u32,
 }
 
 /// Mirror of arael's GpuReport: what a solve did on the GPU it was given.
@@ -9715,6 +9767,10 @@ unsafe fn fill_plan(out: *mut CSchurPlan, p: &arael::simple_lm::SchurPlan) {
         eliminated_blocks: p.eliminated_blocks as u32,
         eliminated_params: p.eliminated_params as u32,
         kept_params: p.kept_params as u32,
+        grouped_pairs: p.grouped_pairs as u32,
+        grouping_status: p.grouping.status as u32,
+        grouping_candidates: p.grouping.candidates as u32,
+        grouping_width: p.grouping.width as u32,
         fill_ratio: od(p.fill_ratio),
         route_flops: match p.route_flops {
             Some((reduced, full)) => COptRouteFlops {
@@ -10207,6 +10263,12 @@ pub extern "C" fn ba_problem_f32_set_log_sink(sink: Option<CLogSinkFn>, user: *m
 #[no_mangle]
 pub extern "C" fn ba_problem_f32_pool_shutdown() {
     arael::pool::shutdown();
+}
+
+/// Clears cached modules and kernels on all devices of this library.
+#[no_mangle]
+pub extern "C" fn ba_problem_f32_gpu_flush() {
+    arael::simple_lm::GpuDevice::flush();
 }
 
 /// The arael version the shim was built with; `pre` points at a static

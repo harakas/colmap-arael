@@ -56,8 +56,7 @@ opt-level = 3
 [profile.release.package.arael-sym]
 opt-level = 3
 
-# arael master, ahead of its next release: the interface in capi/ and cxx/
-# is generated for it (failure kinds NanCost and CostJump with their costs,
-# the status and failure kind Other).
+# The generated C++ interface and the Rust library use the same revision
+# of arael with Schur grouping and its decision report.
 [patch.crates-io]
-arael = { git = "https://github.com/harakas/arael", rev = "666f995947f3" }
+arael = { git = "https://github.com/harakas/arael", rev = "3b1c4c1e48a7" }

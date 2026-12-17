@@ -205,10 +205,11 @@ AutomaticReconstructionController::AutomaticReconstructionController(
   arael.gpu = options_.ba_arael_gpu;
   arael.gpu_index = options_.ba_arael_gpu_index;
   option_manager_.mapper->ba_arael = option_manager_.bundle_adjustment->arael;
-  option_manager_.global_mapper->mapper.bundle_adjustment.arael->gpu =
-      options_.ba_arael_gpu;
-  option_manager_.global_mapper->mapper.bundle_adjustment.arael->gpu_index =
-      options_.ba_arael_gpu_index;
+  auto& global_arael =
+      *option_manager_.global_mapper->mapper.bundle_adjustment.arael;
+  global_arael.gpu = arael.gpu;
+  global_arael.gpu_index = arael.gpu_index;
+  global_arael.schur_grouping = arael.schur_grouping;
 
   option_manager_.feature_extraction->gpu_index = options_.gpu_index;
   option_manager_.feature_matching->gpu_index = options_.gpu_index;

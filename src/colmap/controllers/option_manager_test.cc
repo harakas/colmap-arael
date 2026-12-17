@@ -57,9 +57,12 @@ TEST(OptionManager, MapperPresets) {
 TEST(OptionManager, MapperSharesTheAraelBlock) {
   OptionManager options;
   options.AddMapperOptions();
+  EXPECT_EQ(options.mapper->ba_arael->schur_grouping, AraelSchurGrouping::AUTO);
 
   std::vector<std::string> args = {
       "colmap",
+      "--BundleAdjustmentArael.schur_grouping",
+      "OFF",
       "--BundleAdjustmentArael.schur_solve",
       "ITERATIVE",
       "--BundleAdjustmentArael.ordering",
@@ -80,6 +83,7 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
   EXPECT_EQ(options.mapper->ba_arael.get(),
             options.bundle_adjustment->arael.get());
   EXPECT_EQ(options.mapper->ba_arael->schur_solve, AraelSchurSolve::ITERATIVE);
+  EXPECT_EQ(options.mapper->ba_arael->schur_grouping, AraelSchurGrouping::OFF);
   EXPECT_EQ(options.mapper->ba_arael->ordering, AraelOrdering::AMD);
   EXPECT_EQ(options.mapper->ba_arael->precision, AraelPrecision::F32);
   EXPECT_TRUE(options.mapper->ba_local_gpu);
@@ -87,10 +91,14 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
       options.mapper->GlobalBundleAdjustment();
   ASSERT_NE(global.arael, nullptr);
   EXPECT_EQ(global.arael->schur_solve, AraelSchurSolve::ITERATIVE);
+  EXPECT_EQ(global.arael->schur_grouping, AraelSchurGrouping::OFF);
+  EXPECT_EQ(options.mapper->LocalBundleAdjustment().arael->schur_grouping,
+            AraelSchurGrouping::OFF);
   EXPECT_EQ(global.arael->ordering, AraelOrdering::AMD);
 
   // A reset keeps the two linked.
   options.ResetOptions(/*reset_paths=*/false);
+  EXPECT_EQ(options.mapper->ba_arael->schur_grouping, AraelSchurGrouping::AUTO);
   EXPECT_EQ(options.mapper->ba_arael.get(),
             options.bundle_adjustment->arael.get());
 }
@@ -108,6 +116,8 @@ TEST(OptionManager, GlobalMapperAraelOptions) {
       "CPU",
       "--GlobalMapper.ba_arael_gpu_index",
       "2",
+      "--GlobalMapper.ba_arael_schur_grouping",
+      "OFF",
       "--GlobalMapper.ba_arael_max_num_iterations",
       "33",
   };
@@ -123,6 +133,9 @@ TEST(OptionManager, GlobalMapperAraelOptions) {
   ASSERT_NE(global.arael, nullptr);
   EXPECT_EQ(global.arael->gpu, AraelGpu::CPU);
   EXPECT_EQ(global.arael->gpu_index, 2);
+  EXPECT_EQ(global.arael->schur_grouping, AraelSchurGrouping::OFF);
+  EXPECT_EQ(options.bundle_adjustment->arael->schur_grouping,
+            AraelSchurGrouping::AUTO);
   EXPECT_EQ(global.arael->max_num_iterations, 33);
   EXPECT_EQ(options.bundle_adjustment->arael->gpu, AraelGpu::NONE);
 }

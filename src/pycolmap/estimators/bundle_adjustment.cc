@@ -130,11 +130,19 @@ void BindBundleAdjuster(py::module& m) {
           .def_readwrite("termination_reason",
                          &AraelBASummary::termination_reason)
           .def_readwrite("linear_solver", &AraelBASummary::linear_solver)
+          .def_readwrite("grouping_status", &AraelBASummary::grouping_status)
+          .def_readwrite("grouping_candidates",
+                         &AraelBASummary::grouping_candidates)
+          .def_readwrite("grouped_pairs", &AraelBASummary::grouped_pairs)
+          .def_readwrite("grouping_width", &AraelBASummary::grouping_width)
           .def_readwrite("loss", &AraelBASummary::loss)
           .def_readwrite("num_threads", &AraelBASummary::num_threads)
           .def_readwrite("gpu",
                          &AraelBASummary::gpu,
                          "What ran on the GPU, one line; empty without one.")
+          .def_readwrite("gpu_reserved_bytes",
+                         &AraelBASummary::gpu_reserved_bytes,
+                         "Capacity of arael's GPU buffer pool in bytes.")
           .def_readwrite("time_gpu_assembly",
                          &AraelBASummary::time_gpu_assembly,
                          "The GPU's own assembly time, in seconds.")
@@ -421,6 +429,12 @@ void BindBundleAdjuster(py::module& m) {
                                 .value("NEVER", AraelSchurPolicy::NEVER);
   AddStringToEnumConstructor(PyAraelSchurPolicy);
 
+  auto PyAraelSchurGrouping =
+      py::enum_<AraelSchurGrouping>(m, "AraelSchurGrouping")
+          .value("OFF", AraelSchurGrouping::OFF)
+          .value("AUTO", AraelSchurGrouping::AUTO);
+  AddStringToEnumConstructor(PyAraelSchurGrouping);
+
   auto PyAraelSchurSolve =
       py::enum_<AraelSchurSolve>(m, "AraelSchurSolve")
           .value("FACTORIZE", AraelSchurSolve::FACTORIZE)
@@ -530,6 +544,10 @@ void BindBundleAdjuster(py::module& m) {
                          &AraelBAOpts::schur_policy,
                          "Whether each step eliminates the points before "
                          "factorizing: AUTO by analysis, FORCE, NEVER.")
+          .def_readwrite("schur_grouping",
+                         &AraelBAOpts::schur_grouping,
+                         "AUTO lets arael group compatible pose and camera "
+                         "blocks in direct Schur solves. OFF keeps them separate.")
           .def_readwrite("schur_solve",
                          &AraelBAOpts::schur_solve,
                          "How the reduced camera system is solved: "

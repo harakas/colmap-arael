@@ -5,6 +5,7 @@
 #include "colmap/estimators/bundle_adjustment.h"
 #include "colmap/util/enum_utils.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -42,6 +43,10 @@ MAKE_ENUM_CLASS_OVERLOAD_STREAM(
 // before factorizing: AUTO lets arael's analysis decide, FORCE and
 // NEVER settle it.
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelSchurPolicy, 0, AUTO, FORCE, NEVER);
+
+// Whether arael may combine a pose and its private camera parameters
+// in one block of the reduced system.
+MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelSchurGrouping, 0, OFF, AUTO);
 
 // How the reduced camera system is solved: factorized, or by
 // preconditioned conjugate gradients on the assembled reduced system
@@ -127,6 +132,9 @@ struct AraelBundleAdjustmentOptions {
   // is forced: on every bundle adjustment shape measured, AUTO's
   // weighing of the two routes costs more than it ever saves.
   AraelSchurPolicy schur_policy = AraelSchurPolicy::FORCE;
+  // AUTO lets arael check the live blocks and the cost of grouping
+  // on each solve. OFF keeps every block separate.
+  AraelSchurGrouping schur_grouping = AraelSchurGrouping::AUTO;
   AraelSchurSolve schur_solve = AraelSchurSolve::FACTORIZE;
   // Image count (the images in a solve's config) from which schur_solve
   // AUTO solves the reduced system by conjugate gradients, on the host and
@@ -267,6 +275,11 @@ struct AraelBundleAdjustmentSummary : public BundleAdjustmentSummary {
   // The route the linear solves took, from arael's plan: the reduction
   // and the factorization of the reduced system.
   std::string linear_solver;
+  // The grouping decision or first rejection reason, empty without a plan.
+  std::string grouping_status;
+  size_t grouping_candidates = 0;
+  size_t grouped_pairs = 0;
+  size_t grouping_width = 0;
   // Threads the solve was asked for (0: every core).
   int num_threads = 0;
   // What the threads did, from arael's thread report: the threads the
@@ -282,6 +295,8 @@ struct AraelBundleAdjustmentSummary : public BundleAdjustmentSummary {
   // What ran on the GPU, from arael's GPU report, one line; empty for a
   // solve without a GPU.
   std::string gpu;
+  // Capacity of arael's device buffer pool at the end of the solve.
+  uint64_t gpu_reserved_bytes = 0;
   // The GPU's own time of the solve, in seconds: its assembly and its
   // damped attempts (with timing gathered; zero otherwise).
   double time_gpu_assembly = 0.0;

@@ -230,6 +230,7 @@ TEST(AutomaticReconstructionController, AraelGpuReachesMappers) {
   auto mapper_options = std::make_shared<IncrementalPipelineOptions>();
   mapper_options->ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
   mapper_options->ba_arael->patience = 3;
+  mapper_options->ba_arael->schur_grouping = AraelSchurGrouping::OFF;
   const std::unique_ptr<OptionManager> ran_with = RunGlobalMapperOptions(
       [&](AutomaticReconstructionController::Options* options) {
         options->ba_backend = BundleAdjustmentBackend::ARAEL;
@@ -240,6 +241,11 @@ TEST(AutomaticReconstructionController, AraelGpuReachesMappers) {
   EXPECT_EQ(ran_with->bundle_adjustment->arael->gpu, AraelGpu::AUTO);
   EXPECT_EQ(ran_with->bundle_adjustment->arael->gpu_index, 1);
   EXPECT_EQ(ran_with->bundle_adjustment->arael->patience, 3);
+  EXPECT_EQ(ran_with->mapper->ba_arael->schur_grouping,
+            AraelSchurGrouping::OFF);
+  EXPECT_EQ(
+      ran_with->global_mapper->mapper.bundle_adjustment.arael->schur_grouping,
+      AraelSchurGrouping::OFF);
   EXPECT_EQ(ran_with->global_mapper->mapper.bundle_adjustment.arael->gpu,
             AraelGpu::AUTO);
   EXPECT_EQ(ran_with->global_mapper->mapper.bundle_adjustment.arael->gpu_index,
