@@ -231,11 +231,13 @@ const std::vector<AraelGpuDevice>& AraelAvailableGpus();
 // AraelBundleAdjustmentOptions::precision F32 needs.
 bool AraelF32Available();
 
-// Whether `gpu` assembles a model of `precision` itself (AUTO: the GPU it
-// solves on; NONE, or AUTO without a GPU: false). A GPU without f64
-// (Metal) assembles the f32 model only: the f64 model's solves there
-// assemble on the host and factorize in f32 (mixed precision).
-bool AraelGpuAssembles(AraelGpu gpu, AraelPrecision precision);
+// Whether AUTO selected a GPU. Detection is cached for the process.
+bool AraelHasAutoGpu();
+
+// Whether the backend supports assembling this model precision. AUTO uses
+// the detected device. Explicit runtimes need not be installed for this
+// capability check. The gpu_assembly option controls actual assembly.
+bool AraelGpuCanAssemble(AraelGpu gpu, AraelPrecision precision);
 
 // The arael bundle adjuster. It leaves the gauge free or holds it
 // (AraelBundleAdjustmentOptions::gauge). As the Ceres backend's, with
