@@ -22,8 +22,8 @@ dependencies = [
 
 [[package]]
 name = "arael"
-version = "0.10.1"
-source = "git+https://github.com/harakas/arael?rev=e311b1342728#e311b1342728b6c9755598e356785fb0fedc3445"
+version = "0.11.0-dev"
+source = "git+https://github.com/harakas/arael?rev=10332d433a33#10332d433a33ec38f89240b1c9872a192838ba13"
 dependencies = [
  "arael-faer",
  "arael-gpu",
@@ -44,8 +44,8 @@ dependencies = [
 
 [[package]]
 name = "arael-faer"
-version = "0.10.1"
-source = "git+https://github.com/harakas/arael?rev=e311b1342728#e311b1342728b6c9755598e356785fb0fedc3445"
+version = "0.11.0-dev"
+source = "git+https://github.com/harakas/arael?rev=10332d433a33#10332d433a33ec38f89240b1c9872a192838ba13"
 dependencies = [
  "faer",
  "nano-gemm",
@@ -54,8 +54,8 @@ dependencies = [
 
 [[package]]
 name = "arael-gpu"
-version = "0.10.1"
-source = "git+https://github.com/harakas/arael?rev=e311b1342728#e311b1342728b6c9755598e356785fb0fedc3445"
+version = "0.11.0-dev"
+source = "git+https://github.com/harakas/arael?rev=10332d433a33#10332d433a33ec38f89240b1c9872a192838ba13"
 dependencies = [
  "arael-faer",
  "bytemuck",
@@ -69,8 +69,8 @@ dependencies = [
 
 [[package]]
 name = "arael-macros"
-version = "0.10.1"
-source = "git+https://github.com/harakas/arael?rev=e311b1342728#e311b1342728b6c9755598e356785fb0fedc3445"
+version = "0.11.0-dev"
+source = "git+https://github.com/harakas/arael?rev=10332d433a33#10332d433a33ec38f89240b1c9872a192838ba13"
 dependencies = [
  "arael-sym",
  "arael-sym-macros",
@@ -81,16 +81,16 @@ dependencies = [
 
 [[package]]
 name = "arael-sym"
-version = "0.10.1"
-source = "git+https://github.com/harakas/arael?rev=e311b1342728#e311b1342728b6c9755598e356785fb0fedc3445"
+version = "0.11.0-dev"
+source = "git+https://github.com/harakas/arael?rev=10332d433a33#10332d433a33ec38f89240b1c9872a192838ba13"
 dependencies = [
  "arael-sym-macros",
 ]
 
 [[package]]
 name = "arael-sym-macros"
-version = "0.10.1"
-source = "git+https://github.com/harakas/arael?rev=e311b1342728#e311b1342728b6c9755598e356785fb0fedc3445"
+version = "0.11.0-dev"
+source = "git+https://github.com/harakas/arael?rev=10332d433a33#10332d433a33ec38f89240b1c9872a192838ba13"
 dependencies = [
  "proc-macro2",
  "quote",

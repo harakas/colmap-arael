@@ -3,6 +3,7 @@
 #include "colmap/estimators/bundle_adjustment_arael.h"
 
 #include "colmap/estimators/alignment.h"
+#include "colmap/estimators/bundle_adjustment_arael_internal.h"
 #include "colmap/estimators/bundle_adjustment_ceres.h"
 #include "colmap/estimators/ceres_loss_function.h"
 #include "colmap/sensor/models.h"
@@ -149,33 +150,8 @@ struct FixedGaugeWithThreePoints {
   }
 };
 
-// The extra parameters of a camera handle (`Cam` or `RigCam`), by
-// index in COLMAP's order.
 template <typename Cam>
-struct Extras {
-  // The model's scalar, double or float.
-  using Scalar = std::decay_t<decltype(std::declval<Cam>().fx())>;
-  static constexpr size_t kNum = 12;
-#define COLMAP_ARAEL_EXTRAS(M) \
-  M(e0) M(e1) M(e2) M(e3) M(e4) M(e5) M(e6) M(e7) M(e8) M(e9) M(e10) M(e11)
-#define COLMAP_ARAEL_SET(e) &Cam::set_##e,
-#define COLMAP_ARAEL_GET(e) &Cam::e,
-#define COLMAP_ARAEL_SET_OPTIMIZE(e) &Cam::set_##e##_optimize,
-#define COLMAP_ARAEL_OPTIMIZE(e) &Cam::e##_optimize,
-  static constexpr void (Cam::* kSet[kNum])(Scalar) = {
-      COLMAP_ARAEL_EXTRAS(COLMAP_ARAEL_SET)};
-  static constexpr Scalar (Cam::* kGet[kNum])() const = {
-      COLMAP_ARAEL_EXTRAS(COLMAP_ARAEL_GET)};
-  static constexpr void (Cam::* kSetOptimize[kNum])(bool) = {
-      COLMAP_ARAEL_EXTRAS(COLMAP_ARAEL_SET_OPTIMIZE)};
-  static constexpr bool (Cam::* kOptimize[kNum])() const = {
-      COLMAP_ARAEL_EXTRAS(COLMAP_ARAEL_OPTIMIZE)};
-#undef COLMAP_ARAEL_EXTRAS
-#undef COLMAP_ARAEL_SET
-#undef COLMAP_ARAEL_GET
-#undef COLMAP_ARAEL_SET_OPTIMIZE
-#undef COLMAP_ARAEL_OPTIMIZE
-};
+using Extras = internal::AraelExtras<Cam>;
 
 // Which intrinsics of a camera handle are optimized, by COLMAP's
 // refinement groups (focal length, principal point, extra parameters).
@@ -1160,10 +1136,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
       if (error.partial) {
         FillSummary(*error.partial, summary.get());
       }
-      summary->termination_type = BundleAdjustmentTerminationType::FAILURE;
-      summary->termination_reason =
-          std::string("failed: ") + arael::as_str(error.status) +
-          (error.message == nullptr ? "" : std::string(": ") + error.message);
+      internal::HandleAraelSolveFailure(
+          problem_, error, *summary, [this]() { WriteBack(); });
       // The mapper can continue after an unusable numerical result. A
       // device failure before there is a result must stop the pipeline.
       if (error.failure.kind == arael::SolveFailureKind::Device &&

@@ -2,6 +2,7 @@
 
 #include "colmap/estimators/bundle_adjustment_arael.h"
 
+#include "colmap/estimators/bundle_adjustment_arael_internal.h"
 #include "colmap/estimators/bundle_adjustment_ceres.h"
 #include "colmap/geometry/rigid3_matchers.h"
 #include "colmap/math/math.h"
@@ -24,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include <ba_problem.hpp>
 #include <gtest/gtest.h>
 
 namespace colmap {
@@ -74,6 +76,88 @@ TEST(AraelBundleAdjuster, FreeGaugeByDefault) {
   const BundleAdjustmentOptions options;
   EXPECT_EQ(options.arael->gauge, AraelGauge::FREE);
   EXPECT_LE(options.arael->lambda_floor, 0);  // the free gauge's 1e-8 then
+}
+
+TEST(AraelBundleAdjuster, OnlyCostJumpCanKeepAPartial) {
+  namespace ba = colmap_arael::ba_problem;
+  ba::BaProblem problem;
+  problem.poses().push().set_rot(arael::quaternd::identity());
+  problem.points().push().set_pos({1, 2, 3});
+  ba::SolveError error{};
+  error.status = arael::LmStatus::SolverFailed;
+  error.failure.kind = arael::SolveFailureKind::CostJump;
+  error.message = "jumped cost";
+  AraelBundleAdjustmentSummary summary;
+  int writes = 0;
+  auto finish = [&]() {
+    internal::HandleAraelSolveFailure(
+        problem, error, summary, [&]() { ++writes; });
+  };
+  finish();
+  EXPECT_FALSE(summary.IsSolutionUsable());
+  EXPECT_EQ(writes, 0);
+
+  ba::LmResult partial;
+  partial.accepted_iterations = 1;
+  partial.end_cost = std::numeric_limits<double>::infinity();
+  error.partial = partial;
+  finish();
+  EXPECT_EQ(writes, 1);
+  EXPECT_EQ(summary.termination_type,
+            BundleAdjustmentTerminationType::NO_CONVERGENCE);
+  EXPECT_TRUE(summary.IsSolutionUsable());
+  EXPECT_NE(summary.JsonRecord().find("CostJump"), std::string::npos);
+  EXPECT_NE(summary.termination_reason.find("jumped cost"), std::string::npos);
+
+  for (const auto kind : {arael::SolveFailureKind::NanCost,
+                          arael::SolveFailureKind::NonFiniteLambda,
+                          arael::SolveFailureKind::Device,
+                          arael::SolveFailureKind::DegenerateDiagonal,
+                          arael::SolveFailureKind::Other}) {
+    error.failure.kind = kind;
+    finish();
+    EXPECT_FALSE(summary.IsSolutionUsable());
+    EXPECT_EQ(writes, 1);
+  }
+  error.failure.kind = arael::SolveFailureKind::CostJump;
+  problem.points()[0].set_pos({1, 2, std::numeric_limits<double>::infinity()});
+  finish();
+  EXPECT_FALSE(summary.IsSolutionUsable());
+  EXPECT_EQ(writes, 1);
+}
+
+TEST(AraelBundleAdjuster, CostJumpRequiresFiniteParameters) {
+  namespace ba = colmap_arael::ba_problem;
+  ba::BaProblem problem;
+  auto pose = problem.poses().push();
+  pose.set_rot(arael::quaternd::identity());
+  auto cam = problem.cams().push();
+  auto rig = problem.rig_cams().push();
+  rig.set_rot(arael::quaternd::identity());
+  problem.points().push().set_pos({1, 2, 3});
+  auto point = problem.points().push();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  ASSERT_TRUE(internal::HasFiniteAraelParameters(problem));
+  pose.set_tx(nan);
+  EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
+  pose.set_tx(1);
+  cam.set_fx(inf);
+  EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
+  cam.set_fx(1);
+  rig.set_e11(nan);
+  EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
+  rig.set_e11(0);
+  rig.set_t({0, inf, 0});
+  EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
+  rig.set_t({1, 0, 0});
+  pose.set_rot({0, {0, 0, 0}});
+  EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
+  pose.set_rot(arael::quaternd::identity());
+  point.set_pos({0, 0, nan});
+  EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
+  point.set_pos({0, 0, 1});
+  EXPECT_TRUE(internal::HasFiniteAraelParameters(problem));
 }
 
 void ExpectVariableCamera(const Camera& camera, const Camera& orig_camera) {
