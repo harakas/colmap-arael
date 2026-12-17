@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include "colmap/estimators/bundle_adjustment_arael.h"
 #include "colmap/exe/database.h"
 #include "colmap/exe/feature.h"
 #include "colmap/exe/gui.h"
@@ -226,8 +227,13 @@ int main(int argc, char** argv) {
         signal_handler = std::make_unique<colmap::ScopedSignalHandler>();
       }
 
-      const int exit_code =
-          matched_command->function(command_argc, command_argv);
+      int exit_code;
+      try {
+        exit_code = matched_command->function(command_argc, command_argv);
+      } catch (const colmap::AraelDeviceError& error) {
+        LOG(ERROR) << error.what();
+        return EXIT_FAILURE;
+      }
       if (signal_handler && signal_handler->ReceivedSignal() != 0) {
         LOG(INFO) << "Graceful shutdown completed after receiving signal "
                   << signal_handler->ReceivedSignal();

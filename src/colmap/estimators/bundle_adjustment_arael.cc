@@ -1157,9 +1157,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
                          << "; the build's GPU runtimes are set with "
                             "-DARAEL_GPU)";
       }
-      LOG(ERROR) << "arael bundle adjustment failed: "
-                 << arael::as_str(error.status) << ": "
-                 << (error.message == nullptr ? "" : error.message);
       if (error.partial) {
         FillSummary(*error.partial, summary.get());
       }
@@ -1167,6 +1164,15 @@ class AraelBundleAdjuster : public BundleAdjuster {
       summary->termination_reason =
           std::string("failed: ") + arael::as_str(error.status) +
           (error.message == nullptr ? "" : std::string(": ") + error.message);
+      // The mapper can continue after an unusable numerical result. A
+      // device failure before there is a result must stop the pipeline.
+      if (error.failure.kind == arael::SolveFailureKind::Device &&
+          !error.partial) {
+        finish();
+        throw AraelDeviceError("arael bundle adjustment " +
+                               summary->termination_reason);
+      }
+      LOG(ERROR) << "arael bundle adjustment " << summary->termination_reason;
       return finish();
     }
 
