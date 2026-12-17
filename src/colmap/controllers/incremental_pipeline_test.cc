@@ -986,22 +986,61 @@ TEST(IncrementalPipelineOptions, AraelBlockReachesEverySolve) {
             options.ba_arael.get());
 }
 
+// Local solves use the selected GPU by default where the GPU assembles the
+// model itself, and the host where it does not; global bundle adjustment
+// uses the selected GPU either way.
 TEST(IncrementalPipelineOptions, AraelLocalSolvesUseTheSelectedGpuByDefault) {
   IncrementalPipelineOptions options;
   options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
   EXPECT_TRUE(options.ba_local_gpu);
-  for (const AraelGpu gpu : {AraelGpu::NONE,
-                             AraelGpu::AUTO,
-                             AraelGpu::CUDA,
-                             AraelGpu::HIP,
-                             AraelGpu::METAL,
-                             AraelGpu::CPU}) {
-    options.ba_arael->gpu = gpu;
-    EXPECT_EQ(options.GlobalBundleAdjustment().arael->gpu, gpu);
-    EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, gpu);
-    EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, gpu);
+  for (const AraelPrecision precision :
+       {AraelPrecision::F64, AraelPrecision::F32}) {
+    options.ba_arael->precision = precision;
+    for (const AraelGpu gpu : {AraelGpu::NONE,
+                               AraelGpu::AUTO,
+                               AraelGpu::CUDA,
+                               AraelGpu::HIP,
+                               AraelGpu::METAL,
+                               AraelGpu::CPU}) {
+      SCOPED_TRACE(gpu);
+      options.ba_arael->gpu = gpu;
+#ifdef ARAEL_ENABLED
+      const AraelGpu local =
+          AraelGpuAssembles(gpu, precision) ? gpu : AraelGpu::NONE;
+#else
+      const AraelGpu local = gpu;
+#endif
+      EXPECT_EQ(options.GlobalBundleAdjustment().arael->gpu, gpu);
+      EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, local);
+      EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, local);
+    }
   }
 }
+
+#ifdef ARAEL_ENABLED
+// Metal has no f64: the f64 model's local solves would assemble on the
+// host and refine an f32 factor, slower than solving on the host, so they
+// stay there while global bundle adjustment uses Metal. Metal assembles
+// the f32 model, whose local solves run there.
+TEST(IncrementalPipelineOptions, AraelF64LocalSolvesStayOnTheHostOnMetal) {
+  IncrementalPipelineOptions options;
+  options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
+  options.ba_arael->gpu = AraelGpu::METAL;
+  ASSERT_EQ(options.ba_arael->precision, AraelPrecision::F64);
+  EXPECT_FALSE(options.AraelLocalSolvesOnGpu());
+  EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, AraelGpu::NONE);
+  EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, AraelGpu::NONE);
+  EXPECT_EQ(options.GlobalBundleAdjustment().arael->gpu, AraelGpu::METAL);
+  options.ba_arael->precision = AraelPrecision::F32;
+  EXPECT_TRUE(options.AraelLocalSolvesOnGpu());
+  EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, AraelGpu::METAL);
+  EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, AraelGpu::METAL);
+  options.ba_arael->precision = AraelPrecision::F64;
+  options.ba_arael->gpu = AraelGpu::CUDA;
+  EXPECT_TRUE(options.AraelLocalSolvesOnGpu());
+  EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, AraelGpu::CUDA);
+}
+#endif
 
 TEST(IncrementalPipelineOptions, AraelLocalHostOverrideKeepsGlobalGpu) {
   IncrementalPipelineOptions options;

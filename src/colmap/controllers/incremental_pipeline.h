@@ -147,8 +147,11 @@ struct IncrementalPipelineOptions {
   std::shared_ptr<AraelBundleAdjustmentOptions> ba_arael;
 
   // Use the selected arael GPU for local bundle adjustment and pose
-  // refinement during structure-less registration. Disable to keep both
-  // on the host while global bundle adjustment uses the selected GPU.
+  // refinement during structure-less registration, where the GPU
+  // assembles the model itself (AraelGpuAssembles): an f64 model on a GPU
+  // without f64 (Metal) keeps them on the host, where these small solves
+  // run faster. Disable to keep both on the host while global bundle
+  // adjustment uses the selected GPU.
   bool ba_local_gpu = true;
 
   // How arael's local bundle adjustment holds the gauge, in place of
@@ -218,6 +221,10 @@ struct IncrementalPipelineOptions {
   IncrementalTriangulator::Options Triangulation() const;
   BundleAdjustmentOptions LocalBundleAdjustment() const;
   BundleAdjustmentOptions GlobalBundleAdjustment() const;
+
+  // Whether local bundle adjustment and the structure-less registration's
+  // pose refinement run on ba_arael's GPU (ba_local_gpu).
+  bool AraelLocalSolvesOnGpu() const;
 
   // Returns the effective maximum number of local/global bundle adjustment
   // iterations. If the respective option is set to -1, the default of the

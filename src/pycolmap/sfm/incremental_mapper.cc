@@ -204,7 +204,9 @@ void BindIncrementalPipeline(py::module& m) {
       .def_readwrite("ba_local_gpu",
                      &Opts::ba_local_gpu,
                      "Use the selected arael GPU for local bundle adjustment "
-                     "and pose refinement during structure-less registration. "
+                     "and pose refinement during structure-less registration, "
+                     "where the GPU assembles the model itself: the f64 model "
+                     "on a GPU without f64 (Metal) keeps them on the host. "
                      "Set to False to keep both on the host.")
       .def_readwrite("ba_local_gauge",
                      &Opts::ba_local_gauge,

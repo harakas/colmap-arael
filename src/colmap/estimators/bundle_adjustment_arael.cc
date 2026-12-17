@@ -2149,6 +2149,34 @@ bool AraelF32Available() {
 #endif
 }
 
+bool AraelGpuAssembles(const AraelGpu gpu, const AraelPrecision precision) {
+  arael::GpuBackend backend = arael::GpuBackend::None;
+  switch (gpu) {
+    case AraelGpu::NONE:
+      return false;
+    case AraelGpu::AUTO:
+      if (const auto& detected = DetectedGpu()) {
+        backend = detected->backend;
+      } else {
+        return false;
+      }
+      break;
+    case AraelGpu::CUDA:
+      backend = arael::GpuBackend::Cuda;
+      break;
+    case AraelGpu::HIP:
+      backend = arael::GpuBackend::Hip;
+      break;
+    case AraelGpu::METAL:
+      backend = arael::GpuBackend::Metal;
+      break;
+    case AraelGpu::CPU:
+      backend = arael::GpuBackend::Cpu;
+      break;
+  }
+  return precision == AraelPrecision::F32 || arael::has_f64(backend);
+}
+
 std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
     const BundleAdjustmentOptions& options,
     const BundleAdjustmentConfig& config,

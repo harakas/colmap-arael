@@ -231,6 +231,12 @@ const std::vector<AraelGpuDevice>& AraelAvailableGpus();
 // AraelBundleAdjustmentOptions::precision F32 needs.
 bool AraelF32Available();
 
+// Whether `gpu` assembles a model of `precision` itself (AUTO: the GPU it
+// solves on; NONE, or AUTO without a GPU: false). A GPU without f64
+// (Metal) assembles the f32 model only: the f64 model's solves there
+// assemble on the host and factorize in f32 (mixed precision).
+bool AraelGpuAssembles(AraelGpu gpu, AraelPrecision precision);
+
 // The arael bundle adjuster. It leaves the gauge free or holds it
 // (AraelBundleAdjustmentOptions::gauge). As the Ceres backend's, with
 // options.pose_prior.use_position, at least three usable position priors
