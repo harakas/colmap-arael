@@ -39,9 +39,8 @@ cmake -S . -B build -DARAEL_ENABLED=ON ...
 The build needs a Rust toolchain (`cargo`) and builds the model crate's
 C library, which the COLMAP libraries link; its release build takes
 about a minute on a 16-core machine. `ARAEL_ENABLED` is off by
-default. The model is built against arael's master branch on GitHub, at
-the revision its `Cargo.toml` pins, until arael's next release; the
-build fetches it.
+default. The build fetches the arael revision pinned in `Cargo.toml`
+from GitHub.
 
 `ARAEL_GPU` builds GPU runtimes into the backend, for
 `BundleAdjustmentArael.gpu` (see [On a GPU](#on-a-gpu)):
@@ -93,9 +92,8 @@ colmap automatic_reconstructor ... --Mapper.ba_backend ceres
 colmap global_mapper ... --GlobalMapper.ba_backend CERES
 ```
 
-`automatic_reconstructor`'s backend applies to whichever mapper it runs,
-and so does its arael GPU (`--BundleAdjustmentArael.gpu`,
-`--BundleAdjustmentArael.gpu_index`; default `NONE`, the host).
+`automatic_reconstructor` applies the selected backend, arael GPU and
+`BundleAdjustmentArael.schur_grouping` to whichever mapper it runs.
 
 In the GUI, the backend selectors (automatic reconstruction, bundle
 adjustment, the mapper's local and global backend, the global mapper's
@@ -122,6 +120,7 @@ The backend's options:
 | `BundleAdjustmentArael.min_diagonal` | 1e-6 | floor under the damping scale of a parameter without curvature |
 | `BundleAdjustmentArael.num_threads` | -1 | threads for every stage of the solve; -1 is every core, and the mappers pass their own thread count |
 | `BundleAdjustmentArael.schur_policy` | `FORCE` | eliminate the points before factorizing (`AUTO`, `FORCE`, `NEVER`) |
+| `BundleAdjustmentArael.schur_grouping` | `AUTO` | combine eligible pose and camera blocks in a direct Schur solve. `OFF` keeps separate blocks |
 | `BundleAdjustmentArael.schur_solve` | `FACTORIZE` | how the reduced camera system is solved (`FACTORIZE`, `ITERATIVE`, `ITERATIVE_IMPLICIT`, or `AUTO`: `FACTORIZE` below `min_num_images_iterative_cpu` or `_gpu` images, `ITERATIVE` from there) |
 | `BundleAdjustmentArael.min_num_images_iterative_cpu`, `_gpu` | 1000, 1000 | image count from which `schur_solve AUTO` solves the reduced system by conjugate gradients, on the host and on a GPU; unused by the other `schur_solve` values |
 | `BundleAdjustmentArael.cg_tol` | 1e-1 | conjugate-gradient tolerance: the fraction of its starting value the preconditioned residual falls to |
@@ -136,8 +135,21 @@ The backend's options:
 | `BundleAdjustmentArael.gpu_wide` | `DEFAULT` | the scalar the GPU computes in: `F64`, or `DF32` (two single-precision numbers, about 48 bits); `DEFAULT` is `F64`, and `DF32` on Metal |
 | `Mapper.ba_local_gpu` | 0 | local bundle adjustment and the structure-less registration's pose refinement on the GPU too |
 | `Mapper.ba_local_gauge` | `THREE_POINTS` | how local bundle adjustment holds the gauge, as `BundleAdjustmentArael.gauge` |
-| `GlobalMapper.ba_arael_gpu`, `.ba_arael_gpu_index`, `.ba_arael_max_num_iterations` | `NONE`, 0, 100 | the global mapper's GPU and iteration cap; its bundle adjustment takes no other arael options |
+| `GlobalMapper.ba_arael_gpu`, `.ba_arael_gpu_index`, `.ba_arael_max_num_iterations` | `NONE`, 0, 100 | the global mapper's GPU and iteration cap |
+| `GlobalMapper.ba_arael_schur_grouping` | `AUTO` | grouping for the standalone `global_mapper` command (`AUTO`, `OFF`) |
 | `BundleAdjustmentArael.save_dir` | empty | a directory the solves save their cases to; see [Saving a solve](#saving-a-solve) |
+
+**Schur grouping** lets arael store a pose and its private camera
+parameters in one block without changing the model. The adapter enables
+the check on the CPU and GPU in both precisions. It requires forced
+point elimination, direct factorization and automatic ordering. A camera
+shared by several live poses prevents grouping. The solver can also
+decline a layout based on block width or device cache size.
+
+To compare against separate blocks, run the same command with
+`--BundleAdjustmentArael.schur_grouping OFF`. In pycolmap, set
+`options.arael.schur_grouping = pycolmap.AraelSchurGrouping.OFF`.
+The incremental mapper uses this setting for local and global solves.
 
 In pycolmap the same options are `BundleAdjustmentOptions.backend`
 (`pycolmap.BundleAdjustmentBackend.ARAEL`) and
@@ -157,6 +169,13 @@ arael add the costs and threads; arael also the attempts that were not
 accepted, what the threads and the GPU did, and where the setup time
 went; Caspar its initial and final score (twice a cost), exit reason,
 precision and the time of its iterations.
+Each arael summary and JSON record gives the grouping decision or
+first rejection reason in `grouping_status`, the number of proposed
+pairs in `grouping_candidates`, the number combined in `grouped_pairs`
+and the widest proposed pair in `grouping_width`. A solve with no
+plan has an empty status. `gpu_reserved_bytes` includes unused space
+in the device buffer pool. It is zero on host solves.
+
 The reconstruction benchmark (`benchmark/reconstruction/evaluate.py`)
 takes `--ba_backend arael` and `--ba_report`.
 
@@ -242,8 +261,15 @@ with the saved settings or with others:
 ```
 cd src/colmap/estimators/arael
 cargo run --release --features gpu-cuda --example replay -- <case>.json \
-    [--gpu none|cuda|hip|cpu] [--mixed on|off] [--threads N] [--verbose] [--rounds N]
+    [--gpu none|cuda|hip|cpu] [--mixed on|off] [--schur-grouping auto|off] \
+    [--threads N] [--verbose] [--rounds N]
 ```
+
+Replay uses the saved grouping setting unless overridden. Older
+cases without that field use `OFF`. Set `ARAEL_SCHUR_GROUPING=auto`
+or `off` to override the saved setting in `replay`, `recenter --device`,
+`recenter --bench` and the direct solve in `schur_bench`. The
+`replay --schur-grouping` flag takes precedence.
 
 Two more examples take a directory of saved cases. `recenter --bench`
 times its global solves on CUDA, assembly on the device; `schur_bench`

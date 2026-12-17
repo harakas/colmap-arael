@@ -243,6 +243,7 @@ def test_arael_ba_options_default_init() -> None:
     assert options.rel_precision == 1e-6
     assert options.num_threads == -1
     assert options.schur_policy == pycolmap.AraelSchurPolicy.FORCE
+    assert options.schur_grouping == pycolmap.AraelSchurGrouping.AUTO
     assert options.schur_solve == pycolmap.AraelSchurSolve.FACTORIZE
     assert options.min_num_images_iterative_cpu == 1000
     assert options.min_num_images_iterative_gpu == 1000
@@ -272,6 +273,8 @@ def test_arael_ba_options_readwrite() -> None:
     assert options.num_threads == 2
     options.schur_policy = pycolmap.AraelSchurPolicy("FORCE")
     assert options.schur_policy == pycolmap.AraelSchurPolicy.FORCE
+    options.schur_grouping = pycolmap.AraelSchurGrouping("OFF")
+    assert options.schur_grouping == pycolmap.AraelSchurGrouping.OFF
     options.schur_solve = pycolmap.AraelSchurSolve.ITERATIVE
     assert options.schur_solve == pycolmap.AraelSchurSolve.ITERATIVE
     options.schur_solve = pycolmap.AraelSchurSolve.AUTO
@@ -511,6 +514,9 @@ def test_arael_bundle_adjustment_summary(
     ).solve()
     assert isinstance(summary, pycolmap.AraelBundleAdjustmentSummary)
     assert summary.kind == "bundle adjustment"
+    assert summary.grouping_status
+    assert 0 <= summary.grouped_pairs <= summary.grouping_candidates
+    assert summary.gpu_reserved_bytes == 0
     assert summary.num_residuals > 0
     assert summary.num_iterations >= 1
     assert summary.final_cost <= summary.initial_cost

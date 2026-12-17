@@ -1325,6 +1325,7 @@ TEST(AraelBundleAdjuster, SavesCases) {
                          std::istreambuf_iterator<char>());
   EXPECT_NE(text.find("\"lm\": {\"preset\": "), std::string::npos);
   EXPECT_NE(text.find("\"sparse\": {\"schur\": "), std::string::npos);
+  EXPECT_NE(text.find("\"schur_grouping\": 1"), std::string::npos);
   EXPECT_NE(text.find("\"record\": {"), std::string::npos);
 
   // a bar no solve reaches keeps nothing
@@ -1467,6 +1468,65 @@ class AraelWarnings : public google::LogSink {
   std::vector<std::string> other_warnings_;
 };
 
+// One private camera per pose gives three disjoint pairs. The public
+// options and the decision in the solve record must agree in both models.
+TEST(AraelBundleAdjuster, SchurGrouping) {
+  Reconstruction original;
+  SyntheticDatasetOptions dataset;
+  dataset.num_rigs = 3;
+  dataset.num_cameras_per_rig = 1;
+  dataset.num_frames_per_rig = 1;
+  dataset.num_points3D = 50;
+  SynthesizeDataset(dataset, &original);
+  BundleAdjustmentConfig config;
+  for (const image_t id : original.RegImageIds()) {
+    config.AddImage(id);
+  }
+  for (const auto precision : {AraelPrecision::F64, AraelPrecision::F32}) {
+    if (precision == AraelPrecision::F32 && !AraelF32Available()) {
+      continue;
+    }
+    SCOPED_TRACE(precision);
+    BundleAdjustmentOptions options;
+    options.arael->precision = precision;
+    ASSERT_EQ(options.arael->schur_grouping, AraelSchurGrouping::AUTO);
+    for (const bool group : {true, false}) {
+      if (!group) {
+        options.arael->schur_grouping = AraelSchurGrouping::OFF;
+      }
+      Reconstruction solved = original;
+      const auto summary = SolveArael(options, config, solved);
+      ASSERT_NE(summary->termination_type,
+                BundleAdjustmentTerminationType::FAILURE);
+      const auto& result = GetAraelSummary(summary.get());
+      EXPECT_EQ(result.grouping_status, group ? "Grouped" : "Off");
+      EXPECT_EQ(result.grouped_pairs, group ? 3 : 0);
+      EXPECT_EQ(result.grouping_candidates, group ? 3 : 0);
+      EXPECT_EQ(result.grouping_width, group ? 8 : 0);
+      EXPECT_EQ(result.gpu_reserved_bytes, 0);
+      EXPECT_NE(result.BriefReport().find(group ? "Grouping : Grouped"
+                                               : "Grouping : Off"),
+                std::string::npos);
+      EXPECT_NE(result.JsonRecord().find(group ? "\"grouped_pairs\": 3"
+                                               : "\"grouped_pairs\": 0"),
+                std::string::npos);
+    }
+  }
+}
+
+TEST(AraelBundleAdjuster, SharedCameraStaysSeparate) {
+  BundleAdjustmentConfig config;
+  Reconstruction reconstruction = CancellationReconstruction(&config);
+  const auto summary =
+      SolveArael(BundleAdjustmentOptions(), config, reconstruction);
+  const auto& result = GetAraelSummary(summary.get());
+  EXPECT_EQ(result.grouping_status, "SharedBlock");
+  EXPECT_EQ(result.grouping_candidates, 3);
+  EXPECT_EQ(result.grouped_pairs, 0);
+  EXPECT_NE(result.JsonRecord().find("\"grouping_status\": \"SharedBlock\""),
+            std::string::npos);
+}
+
 // arael's messages go to COLMAP's log, so a setting a route ignores is a
 // warning there: conjugate gradients on the host ignore mixed precision.
 TEST(AraelBundleAdjuster, WarningsReachTheLog) {
@@ -1498,6 +1558,9 @@ TEST(AraelBundleAdjuster, AutoSchurSolveOnTheHost) {
     EXPECT_EQ(summary->termination_type,
               BundleAdjustmentTerminationType::CONVERGENCE);
     const std::string& route = GetAraelSummary(summary.get()).linear_solver;
+    if (iterative) {
+      EXPECT_EQ(GetAraelSummary(summary.get()).grouping_status, "Iterative");
+    }
     EXPECT_EQ(route.find("conjugate gradients") != std::string::npos,
               iterative)
         << route;
@@ -1529,6 +1592,8 @@ TEST(AraelBundleAdjuster, AutoSchurSolveOnAGpu) {
               BundleAdjustmentTerminationType::CONVERGENCE);
     const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
     EXPECT_FALSE(s.gpu.empty());
+    EXPECT_GT(s.gpu_reserved_bytes, 0);
+    EXPECT_EQ(s.grouping_status, iterative ? "Iterative" : "SharedBlock");
     EXPECT_EQ(s.linear_solver.find("conjugate gradients") != std::string::npos,
               iterative)
         << s.linear_solver;

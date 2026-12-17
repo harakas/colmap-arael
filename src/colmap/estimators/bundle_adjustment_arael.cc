@@ -419,6 +419,7 @@ std::string JsonSparseOptions(const SparseOptions& s) {
     << ", \"obvious_flop_ratio\": " << JsonNumber(s.obvious_flop_ratio)
     << ", \"cg_tol\": " << JsonNumber(s.cg_tol)
     << ", \"schur_solve\": " << u(s.schur_solve)
+    << ", \"schur_grouping\": " << u(s.schur_grouping)
     << ", \"cg_max_iters\": " << s.cg_max_iters
     << ", \"cg_restart_every\": " << s.cg_restart_every
     << ", \"block_supernodal\": " << u(s.block_supernodal)
@@ -493,6 +494,14 @@ typename M::SparseOptions CreateSparseOptions(
       break;
     case AraelSchurPolicy::NEVER:
       sparse.schur = arael::SchurPolicy::Never;
+      break;
+  }
+  switch (options.schur_grouping) {
+    case AraelSchurGrouping::OFF:
+      sparse.schur_grouping = arael::SchurGrouping::Off;
+      break;
+    case AraelSchurGrouping::AUTO:
+      sparse.schur_grouping = arael::SchurGrouping::Auto;
       break;
   }
   switch (options.schur_solve) {
@@ -678,6 +687,60 @@ std::string DescribeGpu(const arael::GpuReport& gpu) {
     text << ", host assembly: " << gpu.no_device_form;
   }
   return text.str();
+}
+
+// Keep the names from the solver report in the machine-readable record.
+const char* GroupingStatusName(arael::SchurGroupingStatus status) {
+  using Status = arael::SchurGroupingStatus;
+  switch (status) {
+    case Status::Off:
+      return "Off";
+    case Status::Grouped:
+      return "Grouped";
+    case Status::NoReduction:
+      return "NoReduction";
+    case Status::AutomaticPolicy:
+      return "AutomaticPolicy";
+    case Status::Iterative:
+      return "Iterative";
+    case Status::ExplicitOrdering:
+      return "ExplicitOrdering";
+    case Status::MixedPrecision:
+      return "MixedPrecision";
+    case Status::TooFewKept:
+      return "TooFewKept";
+    case Status::OddKeptCount:
+      return "OddKeptCount";
+    case Status::NoCandidates:
+      return "NoCandidates";
+    case Status::Incomplete:
+      return "Incomplete";
+    case Status::SharedBlock:
+      return "SharedBlock";
+    case Status::InvalidEndpoint:
+      return "InvalidEndpoint";
+    case Status::WidthLimit:
+      return "WidthLimit";
+    case Status::Cache:
+      return "Cache";
+    case Status::DeviceLimit:
+      return "DeviceLimit";
+    case Status::ExtraEdge:
+      return "ExtraEdge";
+    case Status::MissingEdge:
+      return "MissingEdge";
+    case Status::DifferentNeighbors:
+      return "DifferentNeighbors";
+    case Status::NoNeighbors:
+      return "NoNeighbors";
+    case Status::IndexOverflow:
+      return "IndexOverflow";
+    case Status::InvalidStructure:
+      return "InvalidStructure";
+    case Status::Declined:
+      return "Declined";
+  }
+  return "Unknown";
 }
 
 // The route in one line: the reduction taken and how the reduced
@@ -1112,9 +1175,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
 
     const typename M::LmResult& lm_result = result.value();
-    if (const arael::option<arael::SchurPlan> plan = lm_result.plan()) {
-      summary->linear_solver = DescribePlan(*plan, arael_options);
-    }
     summary->num_threads = lm_config.num_threads;
     {
       const arael::ThreadReport threads = lm_result.threads();
@@ -1125,9 +1185,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
         summary->assembly_threaded = threads.sweeps->assembly.threaded ? 1 : 0;
         summary->cost_threaded = threads.sweeps->cost.threaded ? 1 : 0;
       }
-    }
-    if (const arael::option<arael::GpuReport> gpu = lm_result.gpu()) {
-      summary->gpu = DescribeGpu(*gpu);
     }
     if (lm_result.has_timing) {
       const arael::LmTiming& t = lm_result.timing;
@@ -1838,8 +1895,19 @@ class AraelBundleAdjuster : public BundleAdjuster {
     *num_residuals += 3 * static_cast<int>(num_position_priors_);
   }
 
-  static void FillSummary(const typename M::LmResult& result,
-                          AraelBundleAdjustmentSummary* summary) {
+  void FillSummary(const typename M::LmResult& result,
+                   AraelBundleAdjustmentSummary* summary) const {
+    if (const auto plan = result.plan()) {
+      summary->linear_solver = DescribePlan(*plan, *options_.arael);
+      summary->grouping_status = GroupingStatusName(plan->grouping_status);
+      summary->grouping_candidates = plan->grouping_candidates;
+      summary->grouped_pairs = plan->grouped_pairs;
+      summary->grouping_width = plan->grouping_width;
+    }
+    if (const auto gpu = result.gpu()) {
+      summary->gpu = DescribeGpu(*gpu);
+      summary->gpu_reserved_bytes = gpu->reserved_bytes;
+    }
     summary->num_iterations = static_cast<int>(result.iterations);
     summary->num_accepted_iterations =
         static_cast<int>(result.accepted_iterations);
@@ -1965,6 +2033,11 @@ std::string AraelBundleAdjustmentSummary::BriefReport() const {
   if (!linear_solver.empty()) {
     report << "       Solver : " << linear_solver << "\n";
   }
+  if (!grouping_status.empty()) {
+    report << "     Grouping : " << grouping_status << " (" << grouped_pairs
+           << " pairs, " << grouping_candidates << " candidates, max width "
+           << grouping_width << ")\n";
+  }
   if (!gpu.empty()) {
     report << "          GPU : " << gpu << "\n";
   }
@@ -1998,6 +2071,10 @@ std::string AraelBundleAdjustmentSummary::JsonRecord() const {
        << ", \"termination\": " << JsonQuoted(termination_reason)
        << ", \"loss\": " << JsonQuoted(loss)
        << ", \"solver\": " << JsonQuoted(linear_solver)
+       << ", \"grouping_status\": " << JsonQuoted(grouping_status)
+       << ", \"grouping_candidates\": " << grouping_candidates
+       << ", \"grouped_pairs\": " << grouped_pairs
+       << ", \"grouping_width\": " << grouping_width
        << ", \"threads\": " << num_threads
        << ", \"thread_use\": {\"sweeps\": " << sweep_threads
        << ", \"linear\": " << linear_threads << ", \"assembly_threaded\": "
@@ -2007,6 +2084,7 @@ std::string AraelBundleAdjustmentSummary::JsonRecord() const {
        << (cost_threaded < 0 ? "null" : (cost_threaded ? "true" : "false"))
        << ", \"fell_back\": " << (threads_fell_back ? "true" : "false") << "}"
        << ", \"gpu\": " << JsonQuoted(gpu)
+       << ", \"gpu_reserved_bytes\": " << gpu_reserved_bytes
        << ", \"time\": " << JsonNumber(wall_time);
   if (has_timing) {
     line << ", \"timing\": {\"total\": " << JsonNumber(time_total)

@@ -8,6 +8,7 @@
 //!   --gpu none|cuda|hip|cpu    the GPU (default: the case's)
 //!   --wide default|f64|df32    the GPU's wide scalar (default: the case's)
 //!   --mixed on|off             mixed precision (default: the case's)
+//!   --schur-grouping auto|off  group compatible blocks (default: the case's)
 //!   --initial-lambda X         LM's starting damping
 //!   --max-iters N              LM's attempt cap
 //!   --threads N                threads
@@ -17,13 +18,15 @@
 //!                              the rounds after the first
 //! ```
 
+mod common;
+
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arael::simple_lm::{
     BlockSupernodalMode, CgParams, EnvelopeMode, GpuBackend, GpuDevice, GpuStaging, GpuWide, LmConfig,
-    LmIter, LmProblem, MixedPrecision, SchurPolicy, SolveOrdering, SparseFaer, SparseFaerOptions,
+    LmIter, LmProblem, MixedPrecision, SchurGrouping, SchurPolicy, SolveOrdering, SparseFaer, SparseFaerOptions,
 };
 use colmap_arael::BaProblem;
 use serde_json::Value;
@@ -34,6 +37,7 @@ struct Overrides {
     gpu: Option<String>,
     wide: Option<String>,
     mixed: Option<bool>,
+    grouping: Option<SchurGrouping>,
     initial_lambda: Option<f64>,
     max_iters: Option<usize>,
     threads: Option<usize>,
@@ -46,7 +50,7 @@ fn parse_args() -> (String, Overrides) {
     let mut case = None;
     let mut o = Overrides::default();
     let usage = || -> ! {
-        eprintln!("usage: replay <case>.json [--gpu none|cuda|hip|cpu] [--wide default|f64|df32] [--mixed on|off] [--initial-lambda X] [--max-iters N] [--threads N] [--verbose] [--rounds N]");
+        eprintln!("usage: replay <case>.json [--gpu none|cuda|hip|cpu] [--wide default|f64|df32] [--mixed on|off] [--schur-grouping auto|off] [--initial-lambda X] [--max-iters N] [--threads N] [--verbose] [--rounds N]");
         std::process::exit(2)
     };
     while let Some(a) = args.next() {
@@ -55,6 +59,11 @@ fn parse_args() -> (String, Overrides) {
             "--gpu" => o.gpu = Some(value()),
             "--wide" => o.wide = Some(value()),
             "--mixed" => o.mixed = Some(value() == "on"),
+            "--schur-grouping" => o.grouping = Some(match value().as_str() {
+                "auto" => SchurGrouping::Auto,
+                "off" => SchurGrouping::Off,
+                _ => usage(),
+            }),
             "--initial-lambda" => o.initial_lambda = Some(value().parse().unwrap_or_else(|_| usage())),
             "--max-iters" => o.max_iters = Some(value().parse().unwrap_or_else(|_| usage())),
             "--threads" => o.threads = Some(value().parse().unwrap_or_else(|_| usage())),
@@ -163,6 +172,7 @@ fn sparse_options(s: &Value, o: &Overrides) -> SparseFaerOptions {
     let width = num(s, "envelope_panel_width") as usize;
     let opts = SparseFaerOptions::auto()
         .with_policy(policy)
+        .with_schur_grouping(o.grouping.unwrap_or_else(|| common::grouping(s)))
         .with_ordering(ordering)
         .with_envelope_schur(mode("envelope").0)
         .with_envelope_panel_width((width > 0).then_some(width))
@@ -283,6 +293,9 @@ fn replay(case: &str, settings: &Value, o: &Overrides) {
     let t1 = std::time::Instant::now();
     let r = model.solve_with(&mut solver, &cfg);
     let seconds = t1.elapsed().as_secs_f64();
+    if let Some(plan) = solver.plan() {
+        println!("grouping: {}", plan.grouping_summary());
+    }
     let [accepted, failed, rejected] = attempts.get();
     println!("loaded in {loaded:.2} s");
     match r {

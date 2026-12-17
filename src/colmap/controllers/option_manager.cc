@@ -793,6 +793,11 @@ void OptionManager::AddBundleAdjustmentOptions() {
                        AraelSchurPolicyToString,
                        AraelSchurPolicyFromString,
                        EnumHelpText(AraelSchurPolicyStrings()));
+  AddDefaultEnumOption("BundleAdjustmentArael.schur_grouping",
+                       &bundle_adjustment->arael->schur_grouping,
+                       AraelSchurGroupingToString,
+                       AraelSchurGroupingFromString,
+                       EnumHelpText(AraelSchurGroupingStrings()));
   AddDefaultEnumOption("BundleAdjustmentArael.schur_solve",
                        &bundle_adjustment->arael->schur_solve,
                        AraelSchurSolveToString,
@@ -1122,6 +1127,12 @@ void OptionManager::AddGlobalMapperOptions() {
                        AraelGpuToString,
                        AraelGpuFromString,
                        EnumHelpText(AraelGpuStrings()));
+  AddDefaultEnumOption(
+      "GlobalMapper.ba_arael_schur_grouping",
+      &global_mapper->mapper.bundle_adjustment.arael->schur_grouping,
+      AraelSchurGroupingToString,
+      AraelSchurGroupingFromString,
+      EnumHelpText(AraelSchurGroupingStrings()));
   AddDefaultOption("GlobalMapper.ba_arael_gpu_index",
                    &global_mapper->mapper.bundle_adjustment.arael->gpu_index);
   AddDefaultOption(

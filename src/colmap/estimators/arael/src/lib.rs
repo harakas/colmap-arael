@@ -1,5 +1,9 @@
 //! Bundle adjustment model for the COLMAP arael backend.
 //!
+//! The COLMAP adapter asks arael to group compatible pose and camera
+//! blocks in direct Schur solves by default. The model and its serialized
+//! parameter order are the same with grouping on or off.
+//!
 //! Structure follows COLMAP's own: a problem has frame poses, points
 //! and cameras; a frame owns its images, one per camera it saw
 //! through; an image owns its observations; a camera carries its
