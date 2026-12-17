@@ -133,7 +133,7 @@ The backend's options:
 | `BundleAdjustmentArael.gpu_index` | 0 | the GPU of that runtime, as the runtime numbers them; unused by `AUTO` |
 | `BundleAdjustmentArael.gpu_assembly` | 1 | the GPU also assembles and runs the solver loop; 0 leaves the assembly on the host |
 | `BundleAdjustmentArael.gpu_wide` | `DEFAULT` | the scalar the GPU computes in: `F64`, or `DF32` (two single-precision numbers, about 48 bits); `DEFAULT` is `F64`, and `DF32` on Metal |
-| `Mapper.ba_local_gpu` | 1 | use the selected arael GPU for local bundle adjustment and pose refinement during structure-less registration. Set to 0 to keep both on the host |
+| `Mapper.ba_local_gpu` | 1 | use the selected arael GPU for local bundle adjustment and pose refinement during structure-less registration, where the GPU assembles the model itself: the f64 model on a GPU without f64 (Metal) keeps them on the host, where these small solves run faster. Set to 0 to keep both on the host |
 | `Mapper.ba_local_gauge` | `THREE_POINTS` | how local bundle adjustment holds the gauge, as `BundleAdjustmentArael.gauge` |
 | `GlobalMapper.ba_arael_gpu`, `.ba_arael_gpu_index`, `.ba_arael_max_num_iterations` | `NONE`, 0, 100 | the global mapper's GPU and iteration cap |
 | `GlobalMapper.ba_arael_schur_grouping` | `AUTO` | grouping for the standalone `global_mapper` command (`AUTO`, `OFF`) |

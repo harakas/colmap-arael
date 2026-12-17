@@ -1712,6 +1712,25 @@ TEST(AraelBundleAdjuster, GpuSolveReachesTheHostsResult) {
 
 // The machine's GPUs are listed as the options name them, and AUTO solves
 // on the first of them.
+// A GPU assembles a model itself unless it lacks the f64 an f64 model
+// needs (Metal); NONE assembles nothing, and AUTO answers for the GPU it
+// solves on.
+TEST(AraelBundleAdjuster, GpuAssembles) {
+  for (const AraelPrecision precision :
+       {AraelPrecision::F64, AraelPrecision::F32}) {
+    SCOPED_TRACE(precision);
+    EXPECT_FALSE(AraelGpuAssembles(AraelGpu::NONE, precision));
+    for (const AraelGpu gpu : {AraelGpu::CUDA, AraelGpu::HIP, AraelGpu::CPU}) {
+      EXPECT_TRUE(AraelGpuAssembles(gpu, precision)) << gpu;
+    }
+    const std::vector<AraelGpuDevice>& gpus = AraelAvailableGpus();
+    EXPECT_EQ(AraelGpuAssembles(AraelGpu::AUTO, precision),
+              !gpus.empty() && AraelGpuAssembles(gpus.front().gpu, precision));
+  }
+  EXPECT_FALSE(AraelGpuAssembles(AraelGpu::METAL, AraelPrecision::F64));
+  EXPECT_TRUE(AraelGpuAssembles(AraelGpu::METAL, AraelPrecision::F32));
+}
+
 TEST(AraelBundleAdjuster, AvailableGpus) {
   const std::vector<AraelGpuDevice>& gpus = AraelAvailableGpus();
   for (const AraelGpuDevice& gpu : gpus) {

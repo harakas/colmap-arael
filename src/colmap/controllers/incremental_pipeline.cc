@@ -20,7 +20,15 @@ void LogBundleAdjustmentSites(const IncrementalPipelineOptions& options) {
   if (options.ba_arael && options.ba_arael->gpu != AraelGpu::NONE) {
     LOG(INFO) << "Global bundle adjustment runs on the GPU ("
               << options.ba_arael->gpu << "); local bundle adjustment on "
-              << (options.ba_local_gpu ? "the GPU too" : "the host")
+              << (options.AraelLocalSolvesOnGpu() ? "the GPU too"
+                  : options.ba_local_gpu
+                      ? "the host, as the GPU does not assemble the " +
+                            std::string(options.ba_arael->precision ==
+                                                AraelPrecision::F32
+                                            ? "f32"
+                                            : "f64") +
+                            " model"
+                      : "the host")
               << " (Mapper.ba_local_gpu)";
   }
 }
@@ -175,7 +183,7 @@ IncrementalMapper::Options IncrementalPipelineOptions::Mapper() const {
   // record.
   options.abs_pose_backend = ba_local_backend;
   options.abs_pose_arael = ba_arael;
-  if (ba_arael && !ba_local_gpu) {
+  if (ba_arael && !AraelLocalSolvesOnGpu()) {
     options.abs_pose_arael =
         std::make_shared<AraelBundleAdjustmentOptions>(*ba_arael);
     options.abs_pose_arael->gpu = AraelGpu::NONE;
@@ -247,7 +255,7 @@ BundleAdjustmentOptions IncrementalPipelineOptions::LocalBundleAdjustment()
     if (ba_arael) {
       *options.arael = *ba_arael;
     }
-    if (!ba_local_gpu) {
+    if (!AraelLocalSolvesOnGpu()) {
       options.arael->gpu = AraelGpu::NONE;
     }
     options.arael->gauge = ba_local_gauge;
@@ -259,6 +267,20 @@ BundleAdjustmentOptions IncrementalPipelineOptions::LocalBundleAdjustment()
   options.report_path = ba_report_path;
   options.report_site = "local";
   return options;
+}
+
+bool IncrementalPipelineOptions::AraelLocalSolvesOnGpu() const {
+  if (!ba_local_gpu || !ba_arael) {
+    return false;
+  }
+#ifdef ARAEL_ENABLED
+  // A GPU that does not assemble the model (the f64 model on a GPU without
+  // f64) leaves each small local solve to assemble on the host and refine
+  // its f32 factor: slower than solving it on the host.
+  return AraelGpuAssembles(ba_arael->gpu, ba_arael->precision);
+#else
+  return true;
+#endif
 }
 
 BundleAdjustmentOptions IncrementalPipelineOptions::GlobalBundleAdjustment()
