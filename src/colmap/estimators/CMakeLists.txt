@@ -30,6 +30,7 @@ set(ESTIMATORS_SRCS
 if(ARAEL_ENABLED)
     list(APPEND ESTIMATORS_SRCS
         bundle_adjustment_arael.h
+        bundle_adjustment_arael_internal.h
         bundle_adjustment_arael.cc
     )
 endif()

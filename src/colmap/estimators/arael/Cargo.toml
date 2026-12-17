@@ -5,7 +5,7 @@ members = [".", "capi"]
 [workspace.dependencies]
 # threads: BundleAdjustmentArael.num_threads runs solves on several
 # threads
-arael = { version = "0.10.1", features = ["threads"] }
+arael = { version = "0.11.0-dev", features = ["threads"] }
 
 [profile.release]
 codegen-units = 1
@@ -59,4 +59,4 @@ opt-level = 3
 # The generated C++ interface and the Rust library use the same revision
 # of arael with Schur grouping and its decision report.
 [patch.crates-io]
-arael = { git = "https://github.com/harakas/arael", rev = "e311b1342728" }
+arael = { git = "https://github.com/harakas/arael", rev = "10332d433a33" }

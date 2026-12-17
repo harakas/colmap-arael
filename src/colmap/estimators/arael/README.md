@@ -30,6 +30,17 @@ loss function, including the observations a model cannot project, and
 solve the same problems with both to compare the optima
 (`../bundle_adjustment_arael_test.cc`).
 
+## A cost jump during adjustment
+
+On `CostJump` the adapter logs the error and checks the partial
+parameters before writing any of them back. When they are finite
+and the rotations can be normalized, COLMAP gets `NO_CONVERGENCE`
+and keeps the last accepted state for further filtering. The report
+records `CostJump` and the cost at that state, which can be infinite.
+The adapter removes no observations. Standalone callers should check
+the geometry before using it. Without a usable partial state the
+adapter reports `FAILURE` and skips writeback.
+
 ## Building
 
 ```

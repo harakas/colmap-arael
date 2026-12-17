@@ -8,6 +8,9 @@
 //! allows GPU linear solves. Without a selected GPU all solves use the host.
 //! If a selected device fails before the solver has a result, the adapter
 //! records the failure in the requested report and raises an error.
+//! On a cost jump with finite partial parameters and valid rotations,
+//! the COLMAP adapter keeps the state for filtering and reports
+//! `NO_CONVERGENCE` with the original error.
 //!
 //! The COLMAP adapter asks arael to group compatible pose and camera
 //! blocks in direct Schur solves by default. The model and its serialized
