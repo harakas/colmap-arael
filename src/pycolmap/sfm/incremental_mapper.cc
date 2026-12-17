@@ -203,9 +203,9 @@ void BindIncrementalPipeline(py::module& m) {
                      "line of JSON to; empty for none.")
       .def_readwrite("ba_local_gpu",
                      &Opts::ba_local_gpu,
-                     "Whether local bundle adjustment and the structure-less "
-                     "registration's pose refinement run on ba_arael's GPU; "
-                     "off, only global bundle adjustment does.")
+                     "Use the selected arael GPU for local bundle adjustment "
+                     "and pose refinement during structure-less registration. "
+                     "Set to False to keep both on the host.")
       .def_readwrite("ba_local_gauge",
                      &Opts::ba_local_gauge,
                      "How arael's local bundle adjustment holds the gauge, "

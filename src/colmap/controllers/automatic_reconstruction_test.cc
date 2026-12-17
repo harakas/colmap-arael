@@ -241,6 +241,10 @@ TEST(AutomaticReconstructionController, AraelGpuReachesMappers) {
   EXPECT_EQ(ran_with->bundle_adjustment->arael->gpu, AraelGpu::AUTO);
   EXPECT_EQ(ran_with->bundle_adjustment->arael->gpu_index, 1);
   EXPECT_EQ(ran_with->bundle_adjustment->arael->patience, 3);
+  EXPECT_EQ(ran_with->mapper->LocalBundleAdjustment().arael->gpu,
+            AraelGpu::AUTO);
+  EXPECT_EQ(ran_with->mapper->LocalBundleAdjustment().arael->gpu_index, 1);
+  EXPECT_EQ(ran_with->mapper->Mapper().abs_pose_arael->gpu, AraelGpu::AUTO);
   EXPECT_EQ(ran_with->mapper->ba_arael->schur_grouping,
             AraelSchurGrouping::OFF);
   EXPECT_EQ(

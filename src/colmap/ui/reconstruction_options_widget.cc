@@ -158,15 +158,13 @@ class IncrementalMapperBundleAdjustmentOptionsWidget : public OptionsWidget {
                       &options->bundle_adjustment->arael->gpu_index,
                       "gpu");
     SetOptionToolTip(&options->bundle_adjustment->arael->gpu,
-                     "The GPU arael solves global bundle adjustment on. "
-                     "NONE solves on the host. Local bundle adjustment runs "
-                     "there only with local_gpu.");
+                     "Select the arael GPU for bundle adjustment. "
+                     "NONE runs all solves on the host.");
     AddOptionBool(&options->mapper->ba_local_gpu, "local_gpu");
     SetOptionToolTip(&options->mapper->ba_local_gpu,
-                     "Run local bundle adjustment and the pose refinement of "
-                     "image registration on the GPU above too. Off, they run "
-                     "on the host: local solves are small, and setting up a "
-                     "GPU solve costs them more time than it saves.");
+                     "Use the selected arael GPU for local bundle adjustment "
+                     "and pose refinement during structure-less registration. "
+                     "Disable to keep both on the host.");
 #endif
 
     AddSpacer();
