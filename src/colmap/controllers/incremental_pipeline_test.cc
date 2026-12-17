@@ -7,10 +7,13 @@
 #include "colmap/estimators/bundle_adjustment_ceres.h"
 #include "colmap/geometry/rigid3_matchers.h"
 #include "colmap/scene/database.h"
+#include "colmap/scene/database_sqlite.h"
 #include "colmap/scene/reconstruction_matchers.h"
 #include "colmap/scene/synthetic.h"
+#include "colmap/util/logging.h"
 #include "colmap/util/testing.h"
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 namespace colmap {
@@ -986,9 +989,7 @@ TEST(IncrementalPipelineOptions, AraelBlockReachesEverySolve) {
             options.ba_arael.get());
 }
 
-// Local solves use the selected GPU by default where the GPU assembles the
-// model itself, and the host where it does not; global bundle adjustment
-// uses the selected GPU either way.
+// The local device depends on assembly support for the model precision.
 TEST(IncrementalPipelineOptions, AraelLocalSolvesUseTheSelectedGpuByDefault) {
   IncrementalPipelineOptions options;
   options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
@@ -1006,7 +1007,7 @@ TEST(IncrementalPipelineOptions, AraelLocalSolvesUseTheSelectedGpuByDefault) {
       options.ba_arael->gpu = gpu;
 #ifdef ARAEL_ENABLED
       const AraelGpu local =
-          AraelGpuAssembles(gpu, precision) ? gpu : AraelGpu::NONE;
+          AraelGpuCanAssemble(gpu, precision) ? gpu : AraelGpu::NONE;
 #else
       const AraelGpu local = gpu;
 #endif
@@ -1018,6 +1019,79 @@ TEST(IncrementalPipelineOptions, AraelLocalSolvesUseTheSelectedGpuByDefault) {
 }
 
 #ifdef ARAEL_ENABLED
+std::string AraelPipelineLog(const AraelGpu gpu,
+                             const bool gpu_assembly = true) {
+  auto options = std::make_shared<IncrementalPipelineOptions>();
+  options->ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
+  options->ba_arael->gpu = gpu;
+  options->ba_arael->gpu_assembly = gpu_assembly;
+  options->ba_arael->precision = AraelPrecision::F64;
+  options->ba_global_backend = BundleAdjustmentBackend::ARAEL;
+  options->ba_local_backend = BundleAdjustmentBackend::ARAEL;
+
+  class Sink : public google::LogSink {
+   public:
+    Sink() { google::AddLogSink(this); }
+    ~Sink() override { google::RemoveLogSink(this); }
+    void send(google::LogSeverity,
+              const char*,
+              const char*,
+              int,
+              const struct ::tm*,
+              const char* message,
+              size_t length) override {
+      text.append(message, length);
+    }
+    std::string text;
+  } log;
+
+  IncrementalPipeline pipeline(options,
+                               Database::Open(kInMemorySqliteDatabasePath),
+                               std::make_shared<ReconstructionManager>());
+  return log.text;
+}
+
+TEST(IncrementalPipelineOptions, AraelAutoReportsDeviceSelection) {
+  const auto log = AraelPipelineLog(AraelGpu::AUTO);
+  if (AraelAvailableGpus().empty()) {
+    EXPECT_THAT(log, testing::HasSubstr("AUTO found no GPU"));
+    EXPECT_THAT(log, testing::HasSubstr("on the host"));
+    EXPECT_THAT(log, testing::Not(testing::HasSubstr("configured for")));
+    EXPECT_THAT(log, testing::Not(testing::HasSubstr("cannot assemble")));
+  } else {
+    EXPECT_THAT(log, testing::HasSubstr("configured for AUTO"));
+    EXPECT_THAT(log, testing::Not(testing::HasSubstr("AUTO found no GPU")));
+  }
+}
+
+TEST(IncrementalPipelineOptions, AraelReportsHostAssemblyAndHostSolves) {
+  const auto metal = AraelPipelineLog(AraelGpu::METAL);
+  EXPECT_THAT(metal, testing::HasSubstr("METAL with host assembly"));
+  EXPECT_THAT(metal, testing::HasSubstr("pose refinement run on the host"));
+  EXPECT_THAT(metal, testing::HasSubstr("cannot assemble the f64 model"));
+
+  const auto cuda = AraelPipelineLog(AraelGpu::CUDA, /*gpu_assembly=*/false);
+  EXPECT_THAT(cuda, testing::HasSubstr("CUDA with host assembly"));
+  EXPECT_THAT(cuda, testing::Not(testing::HasSubstr("run on the host")));
+}
+
+TEST(IncrementalPipelineOptions, AraelHostAssemblyKeepsLocalGpuSolves) {
+  IncrementalPipelineOptions options;
+  options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
+  options.ba_arael->gpu = AraelGpu::CUDA;
+  options.ba_arael->gpu_index = 2;
+  options.ba_arael->gpu_assembly = false;
+  EXPECT_TRUE(options.AraelLocalSolvesOnGpu());
+  const auto local = options.LocalBundleAdjustment().arael;
+  const auto pose = options.Mapper().abs_pose_arael;
+  for (const auto& solve : {local, pose}) {
+    ASSERT_NE(solve, nullptr);
+    EXPECT_EQ(solve->gpu, AraelGpu::CUDA);
+    EXPECT_EQ(solve->gpu_index, 2);
+    EXPECT_FALSE(solve->gpu_assembly);
+  }
+}
+
 // Metal has no f64: the f64 model's local solves would assemble on the
 // host and refine an f32 factor, slower than solving on the host, so they
 // stay there while global bundle adjustment uses Metal. Metal assembles

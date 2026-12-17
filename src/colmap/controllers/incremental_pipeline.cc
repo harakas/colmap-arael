@@ -14,22 +14,44 @@
 namespace colmap {
 namespace {
 
-// Which bundle adjustments run on arael's GPU, once per pipeline.
+// The requested device policy. Each solve reports the work it ran there.
 void LogBundleAdjustmentSites(const IncrementalPipelineOptions& options) {
-  if (options.ba_arael && options.ba_arael->gpu != AraelGpu::NONE) {
-    LOG(INFO) << "Global bundle adjustment runs on the GPU ("
-              << options.ba_arael->gpu << "); local bundle adjustment on "
-              << (options.AraelLocalSolvesOnGpu() ? "the GPU too"
-                  : options.ba_local_gpu
-                      ? "the host, as the GPU does not assemble the " +
-                            std::string(options.ba_arael->precision ==
-                                                AraelPrecision::F32
-                                            ? "f32"
-                                            : "f64") +
-                            " model"
-                      : "the host")
-              << " (Mapper.ba_local_gpu)";
+#ifdef ARAEL_ENABLED
+  const bool global =
+      options.ba_global_backend == BundleAdjustmentBackend::ARAEL;
+  const bool local = options.ba_local_backend == BundleAdjustmentBackend::ARAEL;
+  if ((!global && !local) || !options.ba_arael ||
+      options.ba_arael->gpu == AraelGpu::NONE) {
+    return;
   }
+  const auto& arael = *options.ba_arael;
+  if (arael.gpu == AraelGpu::AUTO && !AraelHasAutoGpu()) {
+    LOG(INFO) << "arael AUTO found no GPU. All arael solves run on the host.";
+    return;
+  }
+
+  const bool can_assemble = AraelGpuCanAssemble(arael.gpu, arael.precision);
+  const char* assembly =
+      can_assemble && arael.gpu_assembly ? "" : " with host assembly";
+  if (global) {
+    LOG(INFO) << "arael global bundle adjustment configured for " << arael.gpu
+              << assembly;
+  }
+  if (local) {
+    if (options.AraelLocalSolvesOnGpu()) {
+      LOG(INFO) << "arael local bundle adjustment and pose refinement "
+                   "configured for "
+                << arael.gpu << assembly;
+    } else {
+      LOG(INFO) << "arael local bundle adjustment and pose refinement run on "
+                   "the host ("
+                << (options.ba_local_gpu
+                        ? "the selected GPU cannot assemble the f64 model"
+                        : "Mapper.ba_local_gpu=0")
+                << ")";
+    }
+  }
+#endif
 }
 
 // Default maximum number of bundle adjustment iterations for the Ceres
@@ -254,10 +276,7 @@ bool IncrementalPipelineOptions::AraelLocalSolvesOnGpu() const {
     return false;
   }
 #ifdef ARAEL_ENABLED
-  // A GPU that does not assemble the model (the f64 model on a GPU without
-  // f64) leaves each small local solve to assemble on the host and refine
-  // its f32 factor: slower than solving it on the host.
-  return AraelGpuAssembles(ba_arael->gpu, ba_arael->precision);
+  return AraelGpuCanAssemble(ba_arael->gpu, ba_arael->precision);
 #else
   return true;
 #endif

@@ -1,11 +1,11 @@
 //! Bundle adjustment model for the COLMAP arael backend.
 //!
-//! The incremental mapper uses the selected arael GPU for global and
-//! local bundle adjustment and pose refinement during structure-less
-//! registration; local and pose solves of the f64 model on a GPU without
-//! f64 (Metal), which assembles them on the host, stay on the host.
-//! `Mapper.ba_local_gpu=0` keeps the local and pose solves on the host.
-//! Without a selected GPU all solves use the host.
+//! The incremental mapper requests the selected GPU for global bundle
+//! adjustment. Local bundle adjustment and pose refinement during
+//! structure-less registration also use it if it can assemble the model
+//! precision. Metal keeps both on the host for f64. So does
+//! `Mapper.ba_local_gpu=0` for any GPU. Disabling GPU assembly still
+//! allows GPU linear solves. Without a selected GPU all solves use the host.
 //!
 //! The COLMAP adapter asks arael to group compatible pose and camera
 //! blocks in direct Schur solves by default. The model and its serialized

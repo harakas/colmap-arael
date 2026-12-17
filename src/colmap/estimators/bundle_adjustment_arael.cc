@@ -24,6 +24,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -471,12 +472,31 @@ void SendAraelLogToColmap() {
   });
 }
 
-// The machine's preferred GPU among the build's runtimes (AraelGpu::AUTO),
-// asked once per process; empty without one.
-const arael::option<arael::GpuInfo>& DetectedGpu() {
-  static const arael::option<arael::GpuInfo> gpu =
-      colmap_arael::ba_problem::detect_gpu();
-  return gpu;
+// AUTO selects both the backend and its index. An explicit runtime keeps
+// the requested index and lets the solver report any device error.
+std::pair<arael::GpuBackend, uint32_t> ResolveGpu(const AraelGpu gpu,
+                                                  const uint32_t index = 0) {
+  using Backend = arael::GpuBackend;
+  switch (gpu) {
+    case AraelGpu::NONE:
+      return {Backend::None, index};
+    case AraelGpu::AUTO: {
+      static const auto detected = colmap_arael::ba_problem::detect_gpu();
+      if (detected) {
+        return {detected->backend, detected->index};
+      }
+      return {Backend::None, 0};
+    }
+    case AraelGpu::CUDA:
+      return {Backend::Cuda, index};
+    case AraelGpu::HIP:
+      return {Backend::Hip, index};
+    case AraelGpu::METAL:
+      return {Backend::Metal, index};
+    case AraelGpu::CPU:
+      return {Backend::Cpu, index};
+  }
+  throw std::invalid_argument("Invalid arael GPU selection");
 }
 
 // The sparse backend's options for a solve of `num_images` images (those
@@ -560,34 +580,10 @@ typename M::SparseOptions CreateSparseOptions(
   sparse.mixed_precision = options.mixed_precision;
   sparse.max_refinements = static_cast<uint32_t>(options.max_refinements);
   sparse.refine_tol = options.refine_tol;
-  switch (options.gpu) {
-    case AraelGpu::NONE:
-      sparse.gpu = arael::GpuBackend::None;
-      break;
-    case AraelGpu::AUTO:
-      if (const auto& gpu = DetectedGpu()) {
-        sparse.gpu = gpu->backend;
-        sparse.gpu_index = gpu->index;
-      } else {
-        sparse.gpu = arael::GpuBackend::None;
-      }
-      break;
-    case AraelGpu::CUDA:
-      sparse.gpu = arael::GpuBackend::Cuda;
-      break;
-    case AraelGpu::HIP:
-      sparse.gpu = arael::GpuBackend::Hip;
-      break;
-    case AraelGpu::METAL:
-      sparse.gpu = arael::GpuBackend::Metal;
-      break;
-    case AraelGpu::CPU:
-      sparse.gpu = arael::GpuBackend::Cpu;
-      break;
-  }
-  if (options.gpu != AraelGpu::AUTO) {
-    sparse.gpu_index = static_cast<uint32_t>(options.gpu_index);
-  }
+  const auto [backend, index] =
+      ResolveGpu(options.gpu, static_cast<uint32_t>(options.gpu_index));
+  sparse.gpu = backend;
+  sparse.gpu_index = index;
   // With a GPU the envelope route is taken only when asked for by name: it
   // runs on the host, and arael's AUTO weighs it against the host's
   // factorization, not the GPU's.
@@ -2149,32 +2145,14 @@ bool AraelF32Available() {
 #endif
 }
 
-bool AraelGpuAssembles(const AraelGpu gpu, const AraelPrecision precision) {
-  arael::GpuBackend backend = arael::GpuBackend::None;
-  switch (gpu) {
-    case AraelGpu::NONE:
-      return false;
-    case AraelGpu::AUTO:
-      if (const auto& detected = DetectedGpu()) {
-        backend = detected->backend;
-      } else {
-        return false;
-      }
-      break;
-    case AraelGpu::CUDA:
-      backend = arael::GpuBackend::Cuda;
-      break;
-    case AraelGpu::HIP:
-      backend = arael::GpuBackend::Hip;
-      break;
-    case AraelGpu::METAL:
-      backend = arael::GpuBackend::Metal;
-      break;
-    case AraelGpu::CPU:
-      backend = arael::GpuBackend::Cpu;
-      break;
-  }
-  return precision == AraelPrecision::F32 || arael::has_f64(backend);
+bool AraelHasAutoGpu() {
+  return ResolveGpu(AraelGpu::AUTO).first != arael::GpuBackend::None;
+}
+
+bool AraelGpuCanAssemble(const AraelGpu gpu, const AraelPrecision precision) {
+  const auto backend = ResolveGpu(gpu).first;
+  return backend != arael::GpuBackend::None &&
+         (precision == AraelPrecision::F32 || arael::has_f64(backend));
 }
 
 std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(

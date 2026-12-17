@@ -119,9 +119,9 @@ class AutomaticReconstructionController : public Thread {
     // BA.
     BundleAdjustmentBackend ba_backend = DefaultBundleAdjustmentBackend();
 
-    // The arael device for bundle adjustment. The incremental mapper
-    // also uses it for local solves unless ba_local_gpu is disabled.
-    // NONE runs all solves on the host.
+    // The arael device for bundle adjustment. Local BA and pose refinement
+    // stay on the host when ba_local_gpu is off or the GPU cannot assemble
+    // the model precision (f64 on Metal). NONE keeps all solves on the host.
     AraelGpu ba_arael_gpu = AraelGpu::NONE;
     int ba_arael_gpu_index = 0;
 

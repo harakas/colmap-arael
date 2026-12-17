@@ -163,10 +163,10 @@ class IncrementalMapperBundleAdjustmentOptionsWidget : public OptionsWidget {
     AddOptionBool(&options->mapper->ba_local_gpu, "local_gpu");
     SetOptionToolTip(&options->mapper->ba_local_gpu,
                      "Use the selected arael GPU for local bundle adjustment "
-                     "and pose refinement during structure-less registration, "
-                     "where the GPU assembles the model itself: the f64 model "
-                     "on a GPU without f64 (Metal) keeps them on the host. "
-                     "Disable to keep both on the host.");
+                     "and pose refinement during structure-less registration "
+                     "if it can assemble the model precision. Metal keeps "
+                     "both on the host for f64. Disable to keep both on the "
+                     "host for any GPU.");
 #endif
 
     AddSpacer();

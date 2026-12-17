@@ -241,10 +241,9 @@ TEST(AutomaticReconstructionController, AraelGpuReachesMappers) {
   EXPECT_EQ(ran_with->bundle_adjustment->arael->gpu, AraelGpu::AUTO);
   EXPECT_EQ(ran_with->bundle_adjustment->arael->gpu_index, 1);
   EXPECT_EQ(ran_with->bundle_adjustment->arael->patience, 3);
-  // Local solves take the GPU where it assembles the model, the host
-  // otherwise (an f64 model on Metal).
+  // Local solves use the GPU when it supports this model precision.
   const AraelGpu local =
-      AraelGpuAssembles(AraelGpu::AUTO, ran_with->mapper->ba_arael->precision)
+      AraelGpuCanAssemble(AraelGpu::AUTO, ran_with->mapper->ba_arael->precision)
           ? AraelGpu::AUTO
           : AraelGpu::NONE;
   EXPECT_EQ(ran_with->mapper->LocalBundleAdjustment().arael->gpu, local);

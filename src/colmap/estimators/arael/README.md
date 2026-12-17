@@ -131,9 +131,9 @@ The backend's options:
 | `BundleAdjustmentArael.mixed_precision` | 0 | factorize the reduced system in single precision and refine each solve against the double-precision system, at most `max_refinements` (4) steps, to a relative residual of `refine_tol` (1e-10) |
 | `BundleAdjustmentArael.gpu` | `NONE` | the GPU to solve on (`NONE`, `AUTO`, `CUDA`, `HIP`, `METAL`, `CPU`); see [On a GPU](#on-a-gpu) |
 | `BundleAdjustmentArael.gpu_index` | 0 | the GPU of that runtime, as the runtime numbers them; unused by `AUTO` |
-| `BundleAdjustmentArael.gpu_assembly` | 1 | the GPU also assembles and runs the solver loop; 0 leaves the assembly on the host |
+| `BundleAdjustmentArael.gpu_assembly` | 1 | request GPU assembly and the solver loop where supported. Set to 0 for host assembly with GPU linear solves |
 | `BundleAdjustmentArael.gpu_wide` | `DEFAULT` | the scalar the GPU computes in: `F64`, or `DF32` (two single-precision numbers, about 48 bits); `DEFAULT` is `F64`, and `DF32` on Metal |
-| `Mapper.ba_local_gpu` | 1 | use the selected arael GPU for local bundle adjustment and pose refinement during structure-less registration, where the GPU assembles the model itself: the f64 model on a GPU without f64 (Metal) keeps them on the host, where these small solves run faster. Set to 0 to keep both on the host |
+| `Mapper.ba_local_gpu` | 1 | use the selected GPU for local bundle adjustment and pose refinement if it supports the model precision. Metal keeps both on the host for f64. Set to 0 to keep both on the host for any GPU |
 | `Mapper.ba_local_gauge` | `THREE_POINTS` | how local bundle adjustment holds the gauge, as `BundleAdjustmentArael.gauge` |
 | `GlobalMapper.ba_arael_gpu`, `.ba_arael_gpu_index`, `.ba_arael_max_num_iterations` | `NONE`, 0, 100 | the global mapper's GPU and iteration cap |
 | `GlobalMapper.ba_arael_schur_grouping` | `AUTO` | grouping for the standalone `global_mapper` command (`AUTO`, `OFF`) |
@@ -215,18 +215,25 @@ Metal. Without a GPU it solves on the host. A runtime by name solves on
 that runtime's GPU number `gpu_index`; a runtime the build lacks stops
 COLMAP with an error.
 
-The GPU assembles the gradient and the Hessian, eliminates the points,
-factorizes the reduced camera system and runs the solver loop. The host
-analyses the problem's structure, once per solve. A GPU solve reaches
+By default a capable GPU assembles the gradient and the Hessian,
+eliminates the points, factorizes the reduced camera system and runs
+the solver loop. The host analyses the problem's structure once per
+solve. `--BundleAdjustmentArael.gpu_assembly 0` keeps assembly on the
+host and still allows GPU linear solves. A GPU solve reaches
 the host's result to rounding; where the cost is nearly flat, the two
 can stop at different points (the glass-cup problems of the
 [solver table](#solver-table-the-same-problem-for-every-column)).
 
-The incremental mapper uses the selected arael GPU for global and
-local bundle adjustment and for pose refinement during structure-less
-registration. The default `--BundleAdjustmentArael.gpu NONE` keeps
-all three on the host. The following command requests a GPU only for
-global bundle adjustment.
+The incremental mapper requests the selected arael GPU for global
+bundle adjustment. Local bundle adjustment and pose refinement during
+structure-less registration also use it if the GPU can assemble the
+model precision. **Metal keeps these two operations on the host for
+f64 and uses the GPU for f32.** The same rule applies when `AUTO`
+selects Metal. The default `NONE` and `AUTO` without an available GPU
+keep all three on the host.
+
+To keep local solves on the host even on a GPU that supports the
+model precision, set `Mapper.ba_local_gpu` to 0.
 
 ```
 colmap mapper ... --BundleAdjustmentArael.gpu AUTO --Mapper.ba_local_gpu 0
