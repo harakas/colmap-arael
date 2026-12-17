@@ -7,11 +7,18 @@
 
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace colmap {
+
+// A selected device failed before arael could return a solution.
+class AraelDeviceError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
 
 // arael's Levenberg-Marquardt presets: damping driver, termination
 // tolerances and iteration defaults tuned for a class of problems.
@@ -176,7 +183,9 @@ struct AraelBundleAdjustmentOptions {
   // The envelope route and the implicit conjugate gradients run on the
   // host: with a GPU, envelope AUTO does not take the envelope route, and
   // ALWAYS or ITERATIVE_IMPLICIT leave the GPU unused, with a warning. A
-  // runtime the build lacks (ARAEL_GPU) is an error.
+  // runtime the build lacks (ARAEL_GPU) is an error. If the device fails
+  // before the solver has a result, Solve writes the requested record
+  // and throws AraelDeviceError.
   AraelGpu gpu = AraelGpu::NONE;
   // The GPU of that runtime, as the runtime numbers them; unused by AUTO.
   int gpu_index = 0;

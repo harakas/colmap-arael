@@ -213,7 +213,9 @@ colmap global_mapper ... --GlobalMapper.ba_arael_gpu AUTO
 discrete GPU before an integrated one, then CUDA before HIP before
 Metal. Without a GPU it solves on the host. A runtime by name solves on
 that runtime's GPU number `gpu_index`; a runtime the build lacks stops
-COLMAP with an error.
+COLMAP with an error. If a selected device fails before the solver
+has a result, the adapter writes the failed solve to the requested
+report and raises an error. This also stops the incremental mapper.
 
 By default a capable GPU assembles the gradient and the Hessian,
 eliminates the points, factorizes the reduced camera system and runs

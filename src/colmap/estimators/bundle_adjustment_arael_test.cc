@@ -1844,6 +1844,39 @@ TEST(AraelBundleAdjuster, EnvelopeRouteLeavesTheGpuUnused) {
   EXPECT_TRUE(warnings.Has("was given and is not used"));
 }
 
+// A mapper can ignore an unusable summary. A device failure before the
+// first iteration must reach its caller as well as the solve record.
+TEST(AraelBundleAdjuster, DeviceStartupFailureIsRecordedAndThrown) {
+  BundleAdjustmentConfig config;
+  const Reconstruction original = CancellationReconstruction(&config);
+  Reconstruction reconstruction = original;
+  BundleAdjustmentOptions options;
+  options.arael->gpu = AraelGpu::CPU;
+  options.arael->gpu_index = 7;  // The CPU test device only has index 0.
+  options.report_path = (CreateTestDir() / "ba_report.jsonl").string();
+  options.report_site = "global";
+  std::string message;
+  try {
+    SolveArael(options, config, reconstruction);
+  } catch (const std::invalid_argument& error) {
+    ASSERT_NE(std::string(error.what()).find("ARAEL_GPU"), std::string::npos);
+    GTEST_SKIP() << "this build has no CPU device (ARAEL_GPU=cpu)";
+  } catch (const AraelDeviceError& error) {
+    message = error.what();
+  }
+  EXPECT_NE(message.find("index 0 only, not 7"), std::string::npos) << message;
+  std::ifstream file(options.report_path);
+  std::string line;
+  ASSERT_TRUE(std::getline(file, line));
+  EXPECT_NE(line.find("\"site\": \"global\""), std::string::npos);
+  EXPECT_NE(line.find("\"iterations\": 0"), std::string::npos);
+  EXPECT_NE(line.find("index 0 only, not 7"), std::string::npos) << line;
+  EXPECT_FALSE(std::getline(file, line));
+  for (const auto& [id, point] : original.Points3D()) {
+    EXPECT_EQ(reconstruction.Point3D(id).xyz, point.xyz);
+  }
+}
+
 // A GPU whose runtime the build lacks is an error of the configuration: the
 // solve throws, naming what is missing, and changes nothing. Metal's
 // runtime is in no build outside macOS. Metal has no f64, so the adapter
