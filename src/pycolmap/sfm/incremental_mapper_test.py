@@ -175,6 +175,13 @@ def test_incremental_pipeline_options_get_global_bundle_adjustment() -> None:
     assert bundle_adjustment_options is not None
 
 
+def test_incremental_pipeline_options_ba_local_gpu() -> None:
+    options = pycolmap.IncrementalPipelineOptions()
+    assert options.ba_local_gpu
+    options.ba_local_gpu = False
+    assert not options.ba_local_gpu
+
+
 def test_incremental_pipeline_options_ba_local_backend_readwrite() -> None:
     options = pycolmap.IncrementalPipelineOptions()
     options.ba_local_backend = pycolmap.BundleAdjustmentBackend.CERES

@@ -57,6 +57,7 @@ TEST(OptionManager, MapperPresets) {
 TEST(OptionManager, MapperSharesTheAraelBlock) {
   OptionManager options;
   options.AddMapperOptions();
+  EXPECT_TRUE(options.mapper->ba_local_gpu);
   EXPECT_EQ(options.mapper->ba_arael->schur_grouping, AraelSchurGrouping::AUTO);
 
   std::vector<std::string> args = {
@@ -70,7 +71,7 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
       "--BundleAdjustmentArael.precision",
       "F32",
       "--Mapper.ba_local_gpu",
-      "1",
+      "0",
   };
   std::vector<char*> argv;
   argv.reserve(args.size());
@@ -86,7 +87,7 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
   EXPECT_EQ(options.mapper->ba_arael->schur_grouping, AraelSchurGrouping::OFF);
   EXPECT_EQ(options.mapper->ba_arael->ordering, AraelOrdering::AMD);
   EXPECT_EQ(options.mapper->ba_arael->precision, AraelPrecision::F32);
-  EXPECT_TRUE(options.mapper->ba_local_gpu);
+  EXPECT_FALSE(options.mapper->ba_local_gpu);
   const BundleAdjustmentOptions global =
       options.mapper->GlobalBundleAdjustment();
   ASSERT_NE(global.arael, nullptr);
@@ -98,6 +99,7 @@ TEST(OptionManager, MapperSharesTheAraelBlock) {
 
   // A reset keeps the two linked.
   options.ResetOptions(/*reset_paths=*/false);
+  EXPECT_TRUE(options.mapper->ba_local_gpu);
   EXPECT_EQ(options.mapper->ba_arael->schur_grouping, AraelSchurGrouping::AUTO);
   EXPECT_EQ(options.mapper->ba_arael.get(),
             options.bundle_adjustment->arael.get());

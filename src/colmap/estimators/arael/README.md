@@ -133,7 +133,7 @@ The backend's options:
 | `BundleAdjustmentArael.gpu_index` | 0 | the GPU of that runtime, as the runtime numbers them; unused by `AUTO` |
 | `BundleAdjustmentArael.gpu_assembly` | 1 | the GPU also assembles and runs the solver loop; 0 leaves the assembly on the host |
 | `BundleAdjustmentArael.gpu_wide` | `DEFAULT` | the scalar the GPU computes in: `F64`, or `DF32` (two single-precision numbers, about 48 bits); `DEFAULT` is `F64`, and `DF32` on Metal |
-| `Mapper.ba_local_gpu` | 0 | local bundle adjustment and the structure-less registration's pose refinement on the GPU too |
+| `Mapper.ba_local_gpu` | 1 | use the selected arael GPU for local bundle adjustment and pose refinement during structure-less registration. Set to 0 to keep both on the host |
 | `Mapper.ba_local_gauge` | `THREE_POINTS` | how local bundle adjustment holds the gauge, as `BundleAdjustmentArael.gauge` |
 | `GlobalMapper.ba_arael_gpu`, `.ba_arael_gpu_index`, `.ba_arael_max_num_iterations` | `NONE`, 0, 100 | the global mapper's GPU and iteration cap |
 | `GlobalMapper.ba_arael_schur_grouping` | `AUTO` | grouping for the standalone `global_mapper` command (`AUTO`, `OFF`) |
@@ -222,11 +222,15 @@ the host's result to rounding; where the cost is nearly flat, the two
 can stop at different points (the glass-cup problems of the
 [solver table](#solver-table-the-same-problem-for-every-column)).
 
-The mapper solves its global bundle adjustments on the GPU. Its local
-bundle adjustments and the structure-less registration's pose
-refinement stay on the host: they are small, and a GPU's setup costs
-them more than it saves. `--Mapper.ba_local_gpu 1` moves them to the
-GPU too.
+The incremental mapper uses the selected arael GPU for global and
+local bundle adjustment and for pose refinement during structure-less
+registration. The default `--BundleAdjustmentArael.gpu NONE` keeps
+all three on the host. The following command requests a GPU only for
+global bundle adjustment.
+
+```
+colmap mapper ... --BundleAdjustmentArael.gpu AUTO --Mapper.ba_local_gpu 0
+```
 
 A solve's summary and record say what ran on its GPU, for example
 `cuda:0 NVIDIA GeForce RTX 4090 (sm_89), wide f64, assembly, solves and
@@ -295,7 +299,7 @@ GeForce RTX 4090 (driver 575.64.03, CUDA 12.9), Linux 6.8; an Ubuntu
 24.04 container with COLMAP upstream `950bddb2` and this branch as of
 this README, built with `ARAEL_ENABLED=ON` and `ARAEL_GPU=cuda,hip,cpu`;
 Ceres 2.2.0 and SuiteSparse 7.6 from Ubuntu's packages, OpenBLAS 0.3.26,
-arael 0.10.0. Each backend runs on its defaults, one run at a time:
+arael 0.10.0. Each column ran separately with the settings below.
 
 | column | backend | threads | |
 |---|---|---|---|
@@ -303,7 +307,7 @@ arael 0.10.0. Each backend runs on its defaults, one run at a time:
 | `ceres-1` | Ceres | 1 | |
 | `arael` | arael | 8 | |
 | `arael-1` | arael | 1 | |
-| `arael-gpu` | arael | 8 | `gpu AUTO`, the RTX 4090: global bundle adjustment on the GPU, local on the host |
+| `arael-gpu` | arael | 8 | `gpu AUTO` on the RTX 4090 with local solves on the host (equivalent to `--Mapper.ba_local_gpu 0`) |
 
 **Scenes.** 34 scenes from the datasets of COLMAP's reconstruction
 benchmark (`benchmark/reconstruction/`), named `dataset/category/scene`
