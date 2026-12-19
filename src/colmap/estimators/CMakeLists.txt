@@ -61,8 +61,8 @@ endif()
 if(ARAEL_ENABLED)
     # The arael model crate: cargo builds its C library, the generated
     # C++ headers wrap it. Needs a Rust toolchain. The single-precision
-    # model is a feature of the crate, built only with ARAEL_F32: a second
-    # model costs a second expansion at compile time.
+    # model is a feature of the crate, built with ARAEL_F32 (on by
+    # default): a second model costs a second expansion at compile time.
     if(ARAEL_F32)
         set(ARAEL_FEATURES "f32" CACHE STRING "Roots of the arael interface built on request (set by ARAEL_F32)" FORCE)
         # Only the adjuster sees the model: the option does not rebuild
@@ -72,7 +72,19 @@ if(ARAEL_ENABLED)
     else()
         set(ARAEL_FEATURES "" CACHE STRING "Roots of the arael interface built on request (set by ARAEL_F32)" FORCE)
     endif()
+    # The GPU runtimes: the generated build file reads ARAEL_GPU as their
+    # list, so it gets the setting resolved (auto, none) in a variable of
+    # this directory, which hides the cache's value while it is read.
+    include(AraelGpu)
+    colmap_arael_gpu_runtimes(_arael_gpu_runtimes "${ARAEL_GPU}" "${APPLE}")
+    if(_arael_gpu_runtimes STREQUAL "")
+        message(STATUS "arael GPU runtimes: none (ARAEL_GPU is '${ARAEL_GPU}')")
+    else()
+        message(STATUS "arael GPU runtimes: ${_arael_gpu_runtimes} (ARAEL_GPU is '${ARAEL_GPU}')")
+    endif()
+    set(ARAEL_GPU "${_arael_gpu_runtimes}")
     add_subdirectory(arael/cxx)
+    unset(ARAEL_GPU)
     # The cargo-built library is an imported target, which cannot be
     # exported. Wrap it in an interface library that links the imported
     # target in the build tree and the installed archive after install.
@@ -124,6 +136,11 @@ if(ARAEL_ENABLED)
         SRCS bundle_adjustment_arael_test.cc
         LINK_LIBS colmap_estimators
     )
+endif()
+if(TESTS_ENABLED)
+    # The ARAEL_GPU setting's runtimes (cmake/AraelGpu.cmake).
+    add_test(NAME "${FOLDER_NAME}/arael_gpu_setting_test"
+        COMMAND ${CMAKE_COMMAND} -P ${PROJECT_SOURCE_DIR}/cmake/AraelGpuTest.cmake)
 endif()
 COLMAP_ADD_TEST(
     NAME ceres_loss_function_test
