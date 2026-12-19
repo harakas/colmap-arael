@@ -1137,6 +1137,7 @@ pub struct CGpuReport {
     pub no_device_form: *const c_char,
     pub reserved_bytes: u64,
     pub buffers_created: u64,
+    pub peak_bytes: u64,
 }
 
 /// A GPU of the machine (mirror of arael's GpuInfo). `name` is its
@@ -1464,6 +1465,7 @@ pub unsafe extern "C" fn ba_problem_result_gpu(d: *const ResultDetail, out: *mut
         no_device_form: dd.gpu_text[2].as_ptr(),
         reserved_bytes: g.reserved_bytes as u64,
         buffers_created: g.buffers_created as u64,
+        peak_bytes: g.peak_bytes as u64,
     };
     true
 }
@@ -9719,6 +9721,7 @@ pub struct CGpuReport {
     pub no_device_form: *const c_char,
     pub reserved_bytes: u64,
     pub buffers_created: u64,
+    pub peak_bytes: u64,
 }
 
 /// A GPU of the machine (mirror of arael's GpuInfo). `name` is its
@@ -10046,6 +10049,7 @@ pub unsafe extern "C" fn ba_problem_f32_result_gpu(d: *const ResultDetail, out: 
         no_device_form: dd.gpu_text[2].as_ptr(),
         reserved_bytes: g.reserved_bytes as u64,
         buffers_created: g.buffers_created as u64,
+        peak_bytes: g.peak_bytes as u64,
     };
     true
 }
