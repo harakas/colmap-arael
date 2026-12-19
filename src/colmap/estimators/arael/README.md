@@ -44,28 +44,28 @@ adapter reports `FAILURE` and skips writeback.
 ## Building
 
 ```
-cmake -S . -B build -DARAEL_ENABLED=ON ...
+cmake -S . -B build ...
 ```
 
-The build needs a Rust toolchain (`cargo`) and builds the model crate's
-C library, which the COLMAP libraries link; its release build takes
-about a minute on a 16-core machine. `ARAEL_ENABLED` is off by
-default. The build fetches the arael revision pinned in `Cargo.toml`
-from GitHub.
-
-`ARAEL_GPU` builds GPU runtimes into the backend, for
-`BundleAdjustmentArael.gpu` (see [On a GPU](#on-a-gpu)):
-
-```
-cmake -S . -B build -DARAEL_ENABLED=ON -DARAEL_GPU=cuda,hip ...
-```
-
-`ARAEL_F32` builds the single-precision model into the backend, for
-`BundleAdjustmentArael.precision F32`. It is off by default: a second
-model adds its own time to the model crate's build.
+`ARAEL_ENABLED` builds the backend. It is on by default, and off by
+default on Windows, where the backend's build is not supported yet.
+The build needs a Rust toolchain (`cargo`; the configuration stops
+without one) and builds the model crate's C library, which the COLMAP
+libraries link; its release build with the default options takes about
+two minutes on a 16-core machine. The build fetches the arael revision
+pinned in `Cargo.toml` from GitHub. COLMAP without the backend:
 
 ```
-cmake -S . -B build -DARAEL_ENABLED=ON -DARAEL_F32=ON ...
+cmake -S . -B build -DARAEL_ENABLED=OFF ...
+```
+
+`ARAEL_GPU` names the GPU runtimes built into the backend, for
+`BundleAdjustmentArael.gpu` (see [On a GPU](#on-a-gpu)). The default,
+`auto`, takes `metal` on macOS and `cuda,hip` elsewhere; `none` takes
+no runtime; a list names them:
+
+```
+cmake -S . -B build -DARAEL_GPU=cuda,hip,cpu ...
 ```
 
 | `ARAEL_GPU` | GPU | needed at run time |
@@ -75,9 +75,19 @@ cmake -S . -B build -DARAEL_ENABLED=ON -DARAEL_F32=ON ...
 | `metal` | Apple silicon | macOS |
 | `cpu` | none: arael's CPU device runs the GPU kernels on the host, for tests | a C++ compiler (`c++`) |
 
-The list is empty by default. A runtime loads its libraries when a
-solve first uses it, so the build needs no CUDA toolkit and no ROCm,
-and a build with a runtime runs on machines without that GPU.
+A runtime loads its libraries when a solve first uses it, so the build
+needs no CUDA toolkit and no ROCm, and a build with a runtime runs on
+machines without that GPU: `BundleAdjustmentArael.gpu` is `NONE` by
+default, `AUTO` solves on the host when it finds no GPU, and a GPU
+asked for by name whose libraries are missing is an error.
+
+`ARAEL_F32` builds the single-precision model into the backend, for
+`BundleAdjustmentArael.precision F32`. It is on by default. Without it
+the model crate builds one model, in less time:
+
+```
+cmake -S . -B build -DARAEL_F32=OFF ...
+```
 
 After a change to the model (`src/lib.rs`), regenerate the interface
 with [cargo-arael](https://crates.io/crates/cargo-arael) and commit it:

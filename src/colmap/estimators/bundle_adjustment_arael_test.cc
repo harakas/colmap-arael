@@ -1790,7 +1790,8 @@ TEST(AraelBundleAdjuster, GpuSolveReachesTheHostsResult) {
     }
   }
   if (num_gpu_solves == 0) {
-    GTEST_SKIP() << "this build has no GPU runtime (ARAEL_GPU)";
+    GTEST_SKIP() << "no solve ran on a GPU: the build has no GPU runtime "
+                    "(ARAEL_GPU), or the machine no GPU of its runtimes";
   }
 }
 

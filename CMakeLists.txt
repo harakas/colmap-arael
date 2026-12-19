@@ -59,11 +59,32 @@ if(CASPAR_ENABLED)
     endif()
 endif()
 
-option(ARAEL_ENABLED "Whether to enable the arael bundle adjustment backend" OFF)
+# The arael backend is on by default and needs a Rust toolchain. On Windows
+# it is off by default: the build file cargo-arael generates for the
+# backend's C library (src/colmap/estimators/arael/cxx) names a Unix
+# static library and Unix system libraries.
+if(CMAKE_HOST_WIN32)
+    set(_arael_enabled_default OFF)
+else()
+    set(_arael_enabled_default ON)
+endif()
+option(ARAEL_ENABLED "Whether to enable the arael bundle adjustment backend" ${_arael_enabled_default})
 if(ARAEL_ENABLED)
+    find_program(ARAEL_CARGO_EXECUTABLE cargo)
+    if(NOT ARAEL_CARGO_EXECUTABLE)
+        message(FATAL_ERROR
+            "The arael bundle adjustment backend (ARAEL_ENABLED, on by "
+            "default) needs a Rust toolchain, and cargo was not found. "
+            "Install Rust (https://rustup.rs) or configure with "
+            "-DARAEL_ENABLED=OFF.")
+    endif()
     add_compile_definitions(ARAEL_ENABLED)
 endif()
-option(ARAEL_F32 "Whether the arael backend includes its single-precision model (BundleAdjustmentArael.precision F32)" OFF)
+option(ARAEL_F32 "Whether the arael backend includes its single-precision model (BundleAdjustmentArael.precision F32)" ON)
+# The backend's GPU runtimes (cmake/AraelGpu.cmake). A runtime is loaded
+# when a solve asks for its GPU (BundleAdjustmentArael.gpu): the build
+# needs neither a CUDA toolkit nor ROCm.
+set(ARAEL_GPU "auto" CACHE STRING "GPU runtimes of the arael backend: auto (metal on macOS, cuda and hip elsewhere), none, or a list of cuda, hip, metal, cpu")
 
 # Disables default features, as we specify each required feature manually below.
 list(APPEND VCPKG_MANIFEST_FEATURES "core")
