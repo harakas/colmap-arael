@@ -59,4 +59,4 @@ opt-level = 3
 # The generated C++ interface and the Rust library use the same revision
 # of arael with Schur grouping and its decision report.
 [patch.crates-io]
-arael = { git = "https://github.com/harakas/arael", rev = "145462f28ee7" }
+arael = { git = "https://github.com/harakas/arael", rev = "52c4a168cce5" }
