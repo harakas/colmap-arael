@@ -72,15 +72,21 @@ class ObservationManager {
   // @param max_reproj_error    The maximum reprojection error.
   // @param min_tri_angle       The minimum triangulation angle.
   // @param point3D_ids         The points to be filtered.
+  // @param num_threads         The number of threads. The results do not
+  //                            depend on it.
   //
   // @return                    The number of filtered observations.
   size_t FilterPoints3D(double max_reproj_error,
                         double min_tri_angle,
-                        const FlatHashSet<point3D_t>& point3D_ids);
+                        const FlatHashSet<point3D_t>& point3D_ids,
+                        int num_threads = 1);
   size_t FilterPoints3DInImages(double max_reproj_error,
                                 double min_tri_angle,
-                                const FlatHashSet<image_t>& image_ids);
-  size_t FilterAllPoints3D(double max_reproj_error, double min_tri_angle);
+                                const FlatHashSet<image_t>& image_ids,
+                                int num_threads = 1);
+  size_t FilterAllPoints3D(double max_reproj_error,
+                           double min_tri_angle,
+                           int num_threads = 1);
 
   // Filter points with track length below threshold.
   //
@@ -98,14 +104,19 @@ class ObservationManager {
   //
   // @param min_tri_angle    The minimum triangulation angle in degrees.
   // @param point3D_ids      The points to be checked.
+  // @param num_threads      The number of threads.
   //
   // @return                 The point identifiers with insufficient
   //                         triangulation angle.
   std::vector<point3D_t> FindPoints3DWithSmallTriangulationAngle(
-      double min_tri_angle, const FlatHashSet<point3D_t>& point3D_ids) const;
+      double min_tri_angle,
+      const FlatHashSet<point3D_t>& point3D_ids,
+      int num_threads = 1) const;
 
   size_t FilterPoints3DWithSmallTriangulationAngle(
-      double min_tri_angle, const FlatHashSet<point3D_t>& point3D_ids);
+      double min_tri_angle,
+      const FlatHashSet<point3D_t>& point3D_ids,
+      int num_threads = 1);
 
   // Filter observations with large reprojection error.
   //
@@ -114,12 +125,14 @@ class ObservationManager {
   //                        is the angular error in degrees.
   // @param point3D_ids     The points to be filtered.
   // @param error_type      Type of error metric to use.
+  // @param num_threads     The number of threads.
   //
   // @return                The number of filtered observations.
   size_t FilterPoints3DWithLargeReprojectionError(
       double max_error,
       const FlatHashSet<point3D_t>& point3D_ids,
-      ReprojectionErrorType error_type = ReprojectionErrorType::PIXEL);
+      ReprojectionErrorType error_type = ReprojectionErrorType::PIXEL,
+      int num_threads = 1);
 
   // Find frames that should be filtered due to having no observations or
   // bogus camera parameters, without de-registering them. Pass them to

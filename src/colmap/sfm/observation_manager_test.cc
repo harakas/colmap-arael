@@ -3,6 +3,8 @@
 #include "colmap/sfm/observation_manager.h"
 
 #include "colmap/math/random_eigen.h"
+#include "colmap/scene/reconstruction_matchers.h"
+#include "colmap/scene/synthetic.h"
 #include "colmap/util/hash_containers.h"
 
 #include <memory>
@@ -318,6 +320,45 @@ TEST(ObservationManager, FilterAllPoints) {
   EXPECT_EQ(reconstruction.NumPoints3D(), 1);
   EXPECT_EQ(obs_manager.FilterAllPoints3D(0.09, 0.0), 2);
   EXPECT_EQ(reconstruction.NumPoints3D(), 0);
+}
+
+TEST(ObservationManager, FilterAllPointsMultiThreaded) {
+  SetPRNGSeed(0);
+
+  Reconstruction reconstruction1;
+  SyntheticDatasetOptions synthetic_options;
+  synthetic_options.num_rigs = 1;
+  synthetic_options.num_cameras_per_rig = 1;
+  synthetic_options.num_frames_per_rig = 8;
+  synthetic_options.num_points3D = 5000;
+  synthetic_options.track_length = 5;
+  SynthesizeDataset(synthetic_options, &reconstruction1);
+  SyntheticNoiseOptions noise_options;
+  noise_options.point2D_stddev = 1.0;
+  SynthesizeNoise(noise_options, &reconstruction1);
+  const size_t num_observations = reconstruction1.ComputeNumObservations();
+
+  // Some observations have a large error and some points a small angle.
+  constexpr double kMaxReprojError = 2.0;
+  constexpr double kMinTriAngle = 45.0;
+  Reconstruction reconstruction2 = reconstruction1;
+  const size_t num_filtered = ObservationManager(reconstruction1)
+                                  .FilterAllPoints3D(kMaxReprojError,
+                                                     kMinTriAngle,
+                                                     /*num_threads=*/1);
+  EXPECT_GT(num_filtered, 0);
+  EXPECT_LT(num_filtered, num_observations);
+  EXPECT_EQ(ObservationManager(reconstruction2)
+                .FilterAllPoints3D(kMaxReprojError,
+                                   kMinTriAngle,
+                                   /*num_threads=*/4),
+            num_filtered);
+  EXPECT_THAT(reconstruction1, ReconstructionEq(reconstruction2));
+
+  reconstruction2.UpdatePoint3DErrors();
+  for (const auto& [point3D_id, point3D] : reconstruction2.Points3D()) {
+    EXPECT_NEAR(reconstruction1.Point3D(point3D_id).error, point3D.error, 1e-6);
+  }
 }
 
 TEST(ObservationManager, FilterPoints3DWithShortTracks) {
