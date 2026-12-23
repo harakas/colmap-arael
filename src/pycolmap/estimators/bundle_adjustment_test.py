@@ -472,6 +472,11 @@ def test_arael_bundle_adjustment_summary(
     ):
         pytest.skip("COLMAP built without the arael backend")
     reconstruction = pycolmap.Reconstruction(synthetic_reconstruction)
+    # Without noise the cost is zero up to rounding, before and after.
+    noise_options = pycolmap.SyntheticNoiseOptions()
+    noise_options.point2D_stddev = 0.5
+    noise_options.point3D_stddev = 0.01
+    pycolmap.synthesize_noise(noise_options, reconstruction)
     options = pycolmap.BundleAdjustmentOptions()
     options.print_summary = False
     config = pycolmap.BundleAdjustmentConfig()
@@ -487,6 +492,6 @@ def test_arael_bundle_adjustment_summary(
     assert summary.gpu_reserved_bytes == 0
     assert summary.num_residuals > 0
     assert summary.num_iterations >= 1
-    assert summary.final_cost <= summary.initial_cost
+    assert summary.final_cost < summary.initial_cost
     assert summary.wall_time > 0
     assert summary.json_record().startswith('{"backend": "arael"')
