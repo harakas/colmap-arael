@@ -4,6 +4,7 @@
 
 #include "colmap/scene/database_cache.h"
 #include "colmap/scene/database_sqlite.h"
+#include "colmap/scene/reconstruction_matchers.h"
 #include "colmap/scene/synthetic.h"
 
 #include <gmock/gmock.h>
@@ -237,6 +238,37 @@ TEST(IncrementalTriangulator, CompleteAllTracks) {
             synthetic_options.num_points3D * reconstruction.NumRegImages());
 }
 
+TEST(IncrementalTriangulator, CompleteAllTracksWithAbsentImage) {
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_options;
+  synthetic_options.num_rigs = 1;
+  synthetic_options.num_cameras_per_rig = 1;
+  synthetic_options.num_frames_per_rig = 2;
+  synthetic_options.num_points3D = 20;
+  SynthesizeDataset(synthetic_options, &reconstruction);
+  DeleteAllPoints3D(reconstruction);
+
+  // The correspondence graph may contain images that are not (yet) part of the
+  // reconstruction.
+  auto correspondence_graph = std::make_shared<CorrespondenceGraph>();
+  for (const auto& [image_id, image] : reconstruction.Images()) {
+    correspondence_graph->AddImage(image_id, image.NumPoints2D());
+  }
+  constexpr image_t kAbsentImageId = 100;
+  correspondence_graph->AddImage(kAbsentImageId, 1);
+  TwoViewGeometry two_view_geometry;
+  two_view_geometry.inlier_matches.emplace_back(0, 0);
+  correspondence_graph->AddTwoViewGeometry(
+      reconstruction.Images().begin()->first,
+      kAbsentImageId,
+      two_view_geometry);
+  correspondence_graph->Finalize();
+
+  IncrementalTriangulator triangulator(correspondence_graph, reconstruction);
+  EXPECT_EQ(triangulator.CompleteAllTracks(IncrementalTriangulator::Options()),
+            0);
+}
+
 TEST(IncrementalTriangulator, MergeTracks) {
   auto database = Database::Open(kInMemorySqliteDatabasePath);
 
@@ -298,6 +330,87 @@ TEST(IncrementalTriangulator, MergeAllTracks) {
   EXPECT_EQ(num_merged, 2 * reconstruction.NumRegImages());
   EXPECT_EQ(reconstruction.NumPoints3D(), synthetic_options.num_points3D);
 }
+
+// A reconstruction in which some tracks can be completed or merged and others
+// cannot.
+Reconstruction SynthesizeImperfectReconstruction(
+    const SyntheticDatasetOptions::MatchConfig match_config,
+    Database& database) {
+  SetPRNGSeed(0);
+
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_options;
+  synthetic_options.num_rigs = 4;
+  synthetic_options.num_cameras_per_rig = 2;
+  synthetic_options.num_frames_per_rig = 3;
+  synthetic_options.num_points3D = 200;
+  synthetic_options.track_length = 8;
+  synthetic_options.match_config = match_config;
+  SynthesizeDataset(synthetic_options, &reconstruction, &database);
+  SyntheticNoiseOptions noise_options;
+  noise_options.point2D_stddev = 1.0;
+  noise_options.point3D_stddev = 0.01;
+  SynthesizeNoise(noise_options, &reconstruction);
+
+  for (const point3D_t point3D_id : reconstruction.Point3DIds()) {
+    if (point3D_id % 2 == 0) {
+      SplitPoint3D(reconstruction, point3D_id);
+    }
+    if (point3D_id % 3 == 0) {
+      const Track& track = reconstruction.Point3D(point3D_id).track;
+      const TrackElement track_el = track.Element(point3D_id % track.Length());
+      reconstruction.DeleteObservation(track_el.image_id, track_el.point2D_idx);
+    }
+  }
+
+  // Images without a pose or with bogus camera parameters.
+  reconstruction.DeRegisterFrame(reconstruction.RegFrameIds().front());
+  Camera& camera =
+      reconstruction.Camera(reconstruction.Cameras().begin()->first);
+  camera.SetFocalLength(1e6);
+
+  return reconstruction;
+}
+
+class ParameterizedAllTracksTests
+    : public ::testing::TestWithParam<SyntheticDatasetOptions::MatchConfig> {};
+
+TEST_P(ParameterizedAllTracksTests, SameAsEachTrack) {
+  auto database = Database::Open(kInMemorySqliteDatabasePath);
+  const Reconstruction initial_reconstruction =
+      SynthesizeImperfectReconstruction(GetParam(), *database);
+  const auto cache = DatabaseCache::Create(*database, DatabaseCache::Options());
+  IncrementalTriangulator::Options options;
+  options.num_threads = 4;
+
+  Reconstruction reconstruction1 = initial_reconstruction;
+  IncrementalTriangulator triangulator1(cache->CorrespondenceGraph(),
+                                        reconstruction1);
+  Reconstruction reconstruction2 = initial_reconstruction;
+  IncrementalTriangulator triangulator2(cache->CorrespondenceGraph(),
+                                        reconstruction2);
+
+  const size_t num_completed = triangulator1.CompleteAllTracks(options);
+  EXPECT_GT(num_completed, 0);
+  EXPECT_EQ(triangulator2.CompleteTracks(options, reconstruction2.Point3DIds()),
+            num_completed);
+  EXPECT_THAT(reconstruction1, ReconstructionEq(reconstruction2));
+
+  const size_t num_merged = triangulator1.MergeAllTracks(options);
+  EXPECT_GT(num_merged, 0);
+  EXPECT_EQ(triangulator2.MergeTracks(options, reconstruction2.Point3DIds()),
+            num_merged);
+  EXPECT_THAT(reconstruction1, ReconstructionEq(reconstruction2));
+
+  EXPECT_EQ(triangulator1.GetModifiedPoints3D(),
+            triangulator2.GetModifiedPoints3D());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    IncrementalTriangulator,
+    ParameterizedAllTracksTests,
+    ::testing::Values(SyntheticDatasetOptions::MatchConfig::EXHAUSTIVE,
+                      SyntheticDatasetOptions::MatchConfig::CHAINED));
 
 TEST(IncrementalTriangulator, Retriangulate) {
   auto database = Database::Open(kInMemorySqliteDatabasePath);

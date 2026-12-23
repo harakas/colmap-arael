@@ -5,6 +5,10 @@
 #include "colmap/estimators/triangulation.h"
 #include "colmap/scene/projection.h"
 #include "colmap/util/hash_containers.h"
+#include "colmap/util/threading.h"
+
+#include <algorithm>
+#include <functional>
 
 namespace colmap {
 namespace {
@@ -52,6 +56,7 @@ bool IncrementalTriangulator::Options::Check() const {
   CHECK_OPTION_GE(re_max_trials, 0);
   CHECK_OPTION_GT(min_angle, 0);
   CHECK_OPTION_GE(random_seed, -1);
+  CHECK_OPTION_GE(num_threads, -1);
   return true;
 }
 
@@ -240,8 +245,17 @@ size_t IncrementalTriangulator::CompleteAllTracks(const Options& options) {
 
   ClearCaches();
 
+  const FlatHashSet<point3D_t> completable_point3D_ids =
+      FindCompletablePoints3D(options);
+  if (completable_point3D_ids.empty()) {
+    return num_completed;
+  }
+
+  // The order matters, as tracks compete for the same observations.
   for (const point3D_t point3D_id : reconstruction_.Point3DIds()) {
-    num_completed += Complete(options, point3D_id);
+    if (completable_point3D_ids.count(point3D_id)) {
+      num_completed += Complete(options, point3D_id);
+    }
   }
 
   return num_completed;
@@ -269,8 +283,18 @@ size_t IncrementalTriangulator::MergeAllTracks(const Options& options) {
 
   ClearCaches();
 
+  const FlatHashSet<point3D_t> mergeable_point3D_ids =
+      FindMergeablePoints3D(options);
+  if (mergeable_point3D_ids.empty()) {
+    return num_merged;
+  }
+
+  // The order matters, as a 3D point may be mergeable with several others. The
+  // recursion in Merge() covers the pairs that only appear by merging.
   for (const point3D_t point3D_id : reconstruction_.Point3DIds()) {
-    num_merged += Merge(options, point3D_id);
+    if (mergeable_point3D_ids.count(point3D_id)) {
+      num_merged += Merge(options, point3D_id);
+    }
   }
 
   return num_merged;
@@ -566,14 +590,172 @@ size_t IncrementalTriangulator::Continue(
   return 0;
 }
 
+FlatHashSet<point3D_t> IncrementalTriangulator::FindMergeablePoints3D(
+    const Options& options) const {
+  struct ThreadData {
+    FlatHashSet<point3D_t> mergeable_point3D_ids;
+    FlatHashSet<std::pair<point3D_t, point3D_t>, PairHash> tried_point3D_ids;
+  };
+  ThreadPool thread_pool(options.num_threads);
+  std::vector<ThreadData> thread_data(thread_pool.NumThreads());
+
+  const auto find_in_image = [&](const image_t image_id, const Image& image) {
+    ThreadData& data = thread_data[thread_pool.GetThreadIndex()];
+    for (point2D_t point2D_idx = 0; point2D_idx < image.NumPoints2D();
+         ++point2D_idx) {
+      const point3D_t point3D_id = image.Point2D(point2D_idx).point3D_id;
+      if (point3D_id == kInvalidPoint3DId) {
+        continue;
+      }
+
+      const auto corr_range =
+          correspondence_graph_->FindCorrespondences(image_id, point2D_idx);
+      for (const auto* corr = corr_range.beg; corr < corr_range.end; ++corr) {
+        // Consider each correspondence from only one of its two images.
+        if (corr->image_id < image_id) {
+          continue;
+        }
+
+        const point3D_t corr_point3D_id = reconstruction_.Image(corr->image_id)
+                                              .Point2D(corr->point2D_idx)
+                                              .point3D_id;
+        if (corr_point3D_id == kInvalidPoint3DId ||
+            corr_point3D_id == point3D_id) {
+          continue;
+        }
+
+        if (data.tried_point3D_ids
+                .insert(std::minmax(point3D_id, corr_point3D_id))
+                .second &&
+            CanMerge(options,
+                     reconstruction_.Point3D(point3D_id),
+                     reconstruction_.Point3D(corr_point3D_id))) {
+          data.mergeable_point3D_ids.insert(point3D_id);
+          data.mergeable_point3D_ids.insert(corr_point3D_id);
+        }
+      }
+    }
+  };
+
+  for (const auto& [image_id, image] : reconstruction_.Images()) {
+    if (image.HasPose()) {
+      thread_pool.AddTask(find_in_image, image_id, std::cref(image));
+    }
+  }
+  thread_pool.Wait();
+
+  FlatHashSet<point3D_t> mergeable_point3D_ids;
+  for (const ThreadData& data : thread_data) {
+    mergeable_point3D_ids.insert(data.mergeable_point3D_ids.begin(),
+                                 data.mergeable_point3D_ids.end());
+  }
+  return mergeable_point3D_ids;
+}
+
+FlatHashSet<point3D_t> IncrementalTriangulator::FindCompletablePoints3D(
+    const Options& options) const {
+  const double max_squared_reproj_error =
+      options.complete_max_reproj_error * options.complete_max_reproj_error;
+
+  ThreadPool thread_pool(options.num_threads);
+  std::vector<FlatHashSet<point3D_t>> thread_point3D_ids(
+      thread_pool.NumThreads());
+
+  const auto find_in_image = [&](const image_t image_id, const Image& image) {
+    const Camera& camera = *image.CameraPtr();
+    if (camera.HasBogusParams(options.min_focal_length_ratio,
+                              options.max_focal_length_ratio,
+                              options.max_extra_param)) {
+      return;
+    }
+
+    auto& point3D_ids = thread_point3D_ids[thread_pool.GetThreadIndex()];
+    const Rigid3d cam_from_world = image.CamFromWorld();
+    for (point2D_t point2D_idx = 0; point2D_idx < image.NumPoints2D();
+         ++point2D_idx) {
+      const Point2D& point2D = image.Point2D(point2D_idx);
+      if (point2D.HasPoint3D()) {
+        continue;
+      }
+
+      // Transitive correspondences only follow after a direct correspondence is
+      // added, so they do not need to be considered.
+      const auto corr_range =
+          correspondence_graph_->FindCorrespondences(image_id, point2D_idx);
+      for (const auto* corr = corr_range.beg; corr < corr_range.end; ++corr) {
+        // The graph may contain images that are not part of the reconstruction.
+        const auto corr_image_it =
+            reconstruction_.Images().find(corr->image_id);
+        if (corr_image_it == reconstruction_.Images().end()) {
+          continue;
+        }
+
+        const point3D_t corr_point3D_id =
+            corr_image_it->second.Point2D(corr->point2D_idx).point3D_id;
+        if (corr_point3D_id == kInvalidPoint3DId) {
+          continue;
+        }
+
+        if (CalculateSquaredReprojectionError(
+                point2D.xy,
+                reconstruction_.Point3D(corr_point3D_id).xyz,
+                cam_from_world,
+                camera) > max_squared_reproj_error) {
+          continue;
+        }
+
+        point3D_ids.insert(corr_point3D_id);
+      }
+    }
+  };
+
+  for (const auto& [image_id, image] : reconstruction_.Images()) {
+    if (image.HasPose()) {
+      thread_pool.AddTask(find_in_image, image_id, std::cref(image));
+    }
+  }
+  thread_pool.Wait();
+
+  FlatHashSet<point3D_t> completable_point3D_ids;
+  for (const auto& point3D_ids : thread_point3D_ids) {
+    completable_point3D_ids.insert(point3D_ids.begin(), point3D_ids.end());
+  }
+  return completable_point3D_ids;
+}
+
+bool IncrementalTriangulator::CanMerge(const Options& options,
+                                       const Point3D& point3D1,
+                                       const Point3D& point3D2) const {
+  const double max_squared_reproj_error =
+      options.merge_max_reproj_error * options.merge_max_reproj_error;
+
+  // Weighted average of point locations, depending on track length.
+  const Eigen::Vector3d merged_xyz =
+      (point3D1.track.Length() * point3D1.xyz +
+       point3D2.track.Length() * point3D2.xyz) /
+      (point3D1.track.Length() + point3D2.track.Length());
+
+  for (const Track* track : {&point3D1.track, &point3D2.track}) {
+    for (const auto& track_el : track->Elements()) {
+      const Image& image = reconstruction_.Image(track_el.image_id);
+      if (CalculateSquaredReprojectionError(
+              image.Point2D(track_el.point2D_idx).xy,
+              merged_xyz,
+              image.CamFromWorld(),
+              *image.CameraPtr()) > max_squared_reproj_error) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 size_t IncrementalTriangulator::Merge(const Options& options,
                                       const point3D_t point3D_id) {
   if (!reconstruction_.ExistsPoint3D(point3D_id)) {
     return 0;
   }
-
-  const double max_squared_reproj_error =
-      options.merge_max_reproj_error * options.merge_max_reproj_error;
 
   const auto& point3D = reconstruction_.Point3D(point3D_id);
 
@@ -601,42 +783,11 @@ size_t IncrementalTriangulator::Merge(const Options& options,
         continue;
       }
 
-      // Try to merge the two 3D points.
-
       const Point3D& corr_point3D =
           reconstruction_.Point3D(corr_point2D.point3D_id);
 
-      // Weighted average of point locations, depending on track length.
-      const Eigen::Vector3d merged_xyz =
-          (point3D.track.Length() * point3D.xyz +
-           corr_point3D.track.Length() * corr_point3D.xyz) /
-          (point3D.track.Length() + corr_point3D.track.Length());
-
-      // Count number of inlier track elements of the merged track.
-      bool merge_success = true;
-      for (const Track* track : {&point3D.track, &corr_point3D.track}) {
-        for (const auto& test_track_el : track->Elements()) {
-          const Image& test_image =
-              reconstruction_.Image(test_track_el.image_id);
-          const Camera& test_camera = *test_image.CameraPtr();
-          const Point2D& test_point2D =
-              test_image.Point2D(test_track_el.point2D_idx);
-          if (CalculateSquaredReprojectionError(test_point2D.xy,
-                                                merged_xyz,
-                                                test_image.CamFromWorld(),
-                                                test_camera) >
-              max_squared_reproj_error) {
-            merge_success = false;
-            break;
-          }
-        }
-        if (!merge_success) {
-          break;
-        }
-      }
-
       // Only accept merge if all track elements are inliers.
-      if (merge_success) {
+      if (CanMerge(options, point3D, corr_point3D)) {
         const size_t num_merged =
             point3D.track.Length() + corr_point3D.track.Length();
 

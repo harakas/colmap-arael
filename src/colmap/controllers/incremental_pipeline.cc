@@ -149,6 +149,7 @@ IncrementalTriangulator::Options IncrementalPipelineOptions::Triangulation()
   options.max_focal_length_ratio = max_focal_length_ratio;
   options.max_extra_param = max_extra_param;
   options.random_seed = random_seed;
+  options.num_threads = num_threads;
   return options;
 }
 
