@@ -855,6 +855,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
       return {};
     }
     reconstruction_.Transform(metric_from_orig);
+    reconstruction_.SetHasMetricScale(true);
     return pose_priors;
   }
 
@@ -2144,31 +2145,6 @@ std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
   }
   return std::make_unique<AraelBundleAdjuster<ModelF64>>(
       options, config, reconstruction, priors);
-}
-
-std::unique_ptr<BundleAdjuster> CreatePosePriorAraelBundleAdjuster(
-    const BundleAdjustmentOptions& options,
-    const PosePriorBundleAdjustmentOptions& prior_options,
-    const BundleAdjustmentConfig& config,
-    std::vector<PosePrior> pose_priors,
-    Reconstruction& reconstruction) {
-  // The deprecated options onto the solver-agnostic ones, as
-  // CreatePosePriorCeresBundleAdjuster does.
-  THROW_CHECK(prior_options.Check());
-  BundleAdjustmentOptions merged_options = options;
-  merged_options.pose_prior.use_position = true;
-  merged_options.pose_prior.position_stddev =
-      Eigen::Vector3d::Constant(prior_options.prior_position_fallback_stddev);
-  merged_options.pose_prior.position_alignment_ransac =
-      prior_options.alignment_ransac_options;
-  THROW_CHECK_NOTNULL(merged_options.ceres)->prior_position_loss_function_type =
-      prior_options.ceres->prior_position_loss_function_type;
-  merged_options.ceres->prior_position_loss_scale =
-      prior_options.ceres->prior_position_loss_scale;
-  BundleAdjustmentPriors priors;
-  priors.pose_priors = std::move(pose_priors);
-  return CreateDefaultAraelBundleAdjuster(
-      merged_options, config, reconstruction, priors);
 }
 
 }  // namespace colmap

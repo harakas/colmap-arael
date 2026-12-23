@@ -277,16 +277,6 @@ std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
     Reconstruction& reconstruction,
     const BundleAdjustmentPriors& priors = {});
 
-// Deprecated, as CreatePosePriorCeresBundleAdjuster: use
-// CreateDefaultAraelBundleAdjuster with options.pose_prior.use_position
-// and BundleAdjustmentPriors instead.
-std::unique_ptr<BundleAdjuster> CreatePosePriorAraelBundleAdjuster(
-    const BundleAdjustmentOptions& options,
-    const PosePriorBundleAdjustmentOptions& prior_options,
-    const BundleAdjustmentConfig& config,
-    std::vector<PosePrior> pose_priors,
-    Reconstruction& reconstruction);
-
 #ifdef ARAEL_ENABLED
 struct AraelBundleAdjustmentSummary : public BundleAdjustmentSummary {
   // What was solved, for the record: "bundle adjustment" or "pose prior

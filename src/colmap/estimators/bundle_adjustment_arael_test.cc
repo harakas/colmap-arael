@@ -2791,9 +2791,8 @@ struct PriorCase {
 struct PriorProblem {
   Reconstruction reconstruction;
   BundleAdjustmentConfig config;
-  std::vector<PosePrior> pose_priors;
+  BundleAdjustmentPriors priors;
   BundleAdjustmentOptions options;
-  PosePriorBundleAdjustmentOptions prior_options;
 };
 
 PriorProblem MakePriorProblem(const PriorCase& c) {
@@ -2829,7 +2828,7 @@ PriorProblem MakePriorProblem(const PriorCase& c) {
     if (c.outlier_every > 0 && i % c.outlier_every == 0) {
       pose_prior.position += Eigen::Vector3d(10, 0, 0);
     }
-    problem.pose_priors.push_back(pose_prior);
+    problem.priors.pose_priors.push_back(pose_prior);
   }
 
   for (const image_t image_id : problem.reconstruction.RegImageIds()) {
@@ -2850,9 +2849,10 @@ PriorProblem MakePriorProblem(const PriorCase& c) {
   problem.options.ceres->solver_options.parameter_tolerance = 1e-12;
   problem.options.arael->max_num_iterations = 500;
   problem.options.arael->rel_precision = 1e-12;
-  problem.prior_options.alignment_ransac_options.random_seed = 0;
+  problem.options.pose_prior.use_position = true;
+  problem.options.pose_prior.position_alignment_ransac.random_seed = 0;
   if (c.outlier_every > 0) {
-    problem.prior_options.ceres->prior_position_loss_function_type =
+    problem.options.ceres->prior_position_loss_function_type =
         CeresLossFunctionType::CAUCHY;
   }
   return problem;
@@ -2888,11 +2888,8 @@ TEST(AraelBundleAdjuster, PosePriorResidualsMatchCeres) {
     BundleAdjustmentOptions ceres_options = problem.options;
     ceres_options.ceres->solver_options.max_num_iterations = 0;
     const auto ceres_summary =
-        CreatePosePriorCeresBundleAdjuster(ceres_options,
-                                           problem.prior_options,
-                                           problem.config,
-                                           problem.pose_priors,
-                                           ceres_reconstruction)
+        CreateDefaultCeresBundleAdjuster(
+            ceres_options, problem.config, ceres_reconstruction, problem.priors)
             ->Solve();
     const double ceres_cost =
         dynamic_cast<const CeresBundleAdjustmentSummary&>(*ceres_summary)
@@ -2903,19 +2900,21 @@ TEST(AraelBundleAdjuster, PosePriorResidualsMatchCeres) {
     options.arael->max_num_iterations = 1;
     Reconstruction arael_reconstruction = problem.reconstruction;
     const auto summary =
-        CreatePosePriorAraelBundleAdjuster(options,
-                                           problem.prior_options,
-                                           problem.config,
-                                           problem.pose_priors,
-                                           arael_reconstruction)
+        CreateDefaultAraelBundleAdjuster(
+            options, problem.config, arael_reconstruction, problem.priors)
             ->Solve();
     EXPECT_NEAR(GetAraelSummary(summary.get()).initial_cost,
                 ceres_cost,
                 1e-9 * ceres_cost);
-    // The solve is a pose-prior one when its priors took part.
-    EXPECT_EQ(GetAraelSummary(summary.get()).kind,
-              problem.pose_priors.size() >= 3 ? "pose prior bundle adjustment"
-                                              : "bundle adjustment");
+    // The solve is a pose-prior one when its priors took part, and the
+    // alignment to them gives the reconstruction their metric scale. The
+    // mapper rescales a reconstruction that is not marked so.
+    const bool uses_priors = problem.priors.pose_priors.size() >= 3;
+    EXPECT_EQ(
+        GetAraelSummary(summary.get()).kind,
+        uses_priors ? "pose prior bundle adjustment" : "bundle adjustment");
+    EXPECT_EQ(ceres_reconstruction.HasMetricScale(), uses_priors);
+    EXPECT_EQ(arael_reconstruction.HasMetricScale(), uses_priors);
   }
 }
 
@@ -3016,11 +3015,10 @@ TEST(AraelBundleAdjuster, PosePriorMatchesCeresOptimum) {
 
     Reconstruction ceres_reconstruction = problem.reconstruction;
     const auto ceres_summary =
-        CreatePosePriorCeresBundleAdjuster(problem.options,
-                                           problem.prior_options,
-                                           problem.config,
-                                           problem.pose_priors,
-                                           ceres_reconstruction)
+        CreateDefaultCeresBundleAdjuster(problem.options,
+                                         problem.config,
+                                         ceres_reconstruction,
+                                         problem.priors)
             ->Solve();
     ASSERT_EQ(ceres_summary->termination_type,
               BundleAdjustmentTerminationType::CONVERGENCE);
@@ -3032,11 +3030,8 @@ TEST(AraelBundleAdjuster, PosePriorMatchesCeresOptimum) {
     options.backend = BundleAdjustmentBackend::ARAEL;
     Reconstruction arael_reconstruction = problem.reconstruction;
     const auto arael_summary =
-        CreatePosePriorAraelBundleAdjuster(options,
-                                           problem.prior_options,
-                                           problem.config,
-                                           problem.pose_priors,
-                                           arael_reconstruction)
+        CreateDefaultAraelBundleAdjuster(
+            options, problem.config, arael_reconstruction, problem.priors)
             ->Solve();
     ASSERT_EQ(arael_summary->termination_type,
               BundleAdjustmentTerminationType::CONVERGENCE);
@@ -3511,11 +3506,8 @@ TEST(AraelBundleAdjuster, F32ModelPosePriors) {
     const auto solve = [&](const AraelPrecision precision,
                            Reconstruction* reconstruction) {
       options.arael->precision = precision;
-      return CreatePosePriorAraelBundleAdjuster(options,
-                                                problem.prior_options,
-                                                problem.config,
-                                                problem.pose_priors,
-                                                *reconstruction)
+      return CreateDefaultAraelBundleAdjuster(
+                 options, problem.config, *reconstruction, problem.priors)
           ->Solve();
     };
     Reconstruction in_f64 = problem.reconstruction;
