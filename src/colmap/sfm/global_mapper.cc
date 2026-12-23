@@ -106,6 +106,7 @@ BundleAdjustmentOptions GlobalMapperOptions::BundleAdjustment() const {
 
 IncrementalTriangulator::Options GlobalMapperOptions::Retriangulation() const {
   IncrementalTriangulator::Options opts = retriangulation;
+  opts.num_threads = num_threads;
   if (random_seed >= 0) {
     opts.random_seed = random_seed;
   }

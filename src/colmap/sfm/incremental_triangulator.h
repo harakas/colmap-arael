@@ -60,6 +60,10 @@ class IncrementalTriangulator {
     // PRNG seed for all stochastic methods during triangulation.
     int random_seed = -1;
 
+    // Number of threads to complete and merge all tracks. The results do not
+    // depend on it.
+    int num_threads = -1;
+
     bool Check() const;
   };
 
@@ -155,6 +159,17 @@ class IncrementalTriangulator {
   size_t Continue(const Options& options,
                   const CorrData& ref_corr_data,
                   const std::vector<CorrData>& corrs_data);
+
+  // Find all 3D points that `Merge` or `Complete` would change. Much faster
+  // than trying each 3D point, as they only change few points in a refined
+  // model.
+  FlatHashSet<point3D_t> FindMergeablePoints3D(const Options& options) const;
+  FlatHashSet<point3D_t> FindCompletablePoints3D(const Options& options) const;
+
+  // Check if all observations are inliers after merging the two 3D points.
+  bool CanMerge(const Options& options,
+                const Point3D& point3D1,
+                const Point3D& point3D2) const;
 
   // Try to merge 3D point with any of its corresponding 3D points.
   size_t Merge(const Options& options, point3D_t point3D_id);
