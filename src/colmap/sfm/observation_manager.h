@@ -95,10 +95,20 @@ class ObservationManager {
   // @return                   The number of filtered observations.
   size_t FilterPoints3DWithShortTracks(size_t min_track_length);
 
-  // Filter observations that have negative depth.
+  // Filter observations that have negative depth, or a depth close to zero
+  // compared to the median depth of the image, i.e., with the 3D point at the
+  // camera center.
   //
-  // @return    The number of filtered observations.
-  size_t FilterObservationsWithNegativeDepth();
+  // Points observed only by images at the same position have no scale. They can
+  // end up at the camera center with a small reprojection error and a
+  // sufficient triangulation angle, so that the other filters keep them.
+  //
+  // @param min_relative_depth   Minimum depth as a fraction of the median depth
+  //                             of the image. Zero only filters negative
+  //                             depths.
+  //
+  // @return                     The number of filtered observations.
+  size_t FilterObservationsWithNegativeDepth(double min_relative_depth = 1e-4);
 
   // Find 3D points with insufficient triangulation angle.
   //

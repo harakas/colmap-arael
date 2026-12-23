@@ -421,8 +421,15 @@ size_t ObservationManager::FilterPoints3DWithShortTracks(
   return num_filtered_observations;
 }
 
-size_t ObservationManager::FilterObservationsWithNegativeDepth() {
+size_t ObservationManager::FilterObservationsWithNegativeDepth(
+    const double min_relative_depth) {
+  THROW_CHECK_GE(min_relative_depth, 0);
+  THROW_CHECK_LT(min_relative_depth, 1);
+  // Same as in HasPointPositiveDepth.
+  constexpr double kMinDepth = std::numeric_limits<double>::epsilon();
   size_t num_filtered = 0;
+  std::vector<std::pair<point2D_t, double>> depths;
+  std::vector<double> positive_depths;
   for (const frame_t frame_id : reconstruction_.RegFrameIds()) {
     for (const data_t& data_id : reconstruction_.Frame(frame_id).ImageIds()) {
       const Image& image = reconstruction_.Image(data_id.id);
@@ -430,16 +437,35 @@ size_t ObservationManager::FilterObservationsWithNegativeDepth() {
         continue;
       }
       const Eigen::Matrix3x4d cam_from_world = image.CamFromWorld().ToMatrix();
+      depths.clear();
+      positive_depths.clear();
       for (point2D_t point2D_idx = 0; point2D_idx < image.NumPoints2D();
            ++point2D_idx) {
         const Point2D& point2D = image.Point2D(point2D_idx);
         if (point2D.HasPoint3D()) {
           const struct Point3D& point3D =
               reconstruction_.Point3D(point2D.point3D_id);
-          if (!HasPointPositiveDepth(cam_from_world, point3D.xyz)) {
-            DeleteObservation(data_id.id, point2D_idx);
-            num_filtered += 1;
+          const double depth =
+              cam_from_world.row(2).dot(point3D.xyz.homogeneous());
+          depths.emplace_back(point2D_idx, depth);
+          if (depth >= kMinDepth) {
+            positive_depths.push_back(depth);
           }
+        }
+      }
+
+      double min_depth = kMinDepth;
+      if (min_relative_depth > 0 && !positive_depths.empty()) {
+        min_depth =
+            std::max(min_depth, min_relative_depth * Median(positive_depths));
+      }
+
+      for (const auto& [point2D_idx, depth] : depths) {
+        // Deleting an observation can delete the 3D point and with it another
+        // observation in the same image.
+        if (!(depth >= min_depth) && image.Point2D(point2D_idx).HasPoint3D()) {
+          DeleteObservation(data_id.id, point2D_idx);
+          num_filtered += 1;
         }
       }
     }

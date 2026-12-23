@@ -417,6 +417,45 @@ TEST(ObservationManager, FilterObservationsWithNegativeDepth) {
   EXPECT_EQ(reconstruction.NumPoints3D(), 0);
 }
 
+TEST(ObservationManager, FilterObservationsWithPointAtCameraCenter) {
+  // The limit is relative to the depths in the image, not to the scene units.
+  for (const double scale : {1e-6, 1.0, 1e6}) {
+    Reconstruction reconstruction;
+    GenerateReconstruction(3, reconstruction);
+    // The third image observes the points from further away.
+    reconstruction.Image(3).FramePtr()->SetRigFromWorld(Rigid3d(
+        Eigen::Quaterniond::Identity(), Eigen::Vector3d(0, 0, 100 * scale)));
+    ObservationManager obs_manager(reconstruction);
+    const std::vector<double> depths = {5, 1e-3, 10, -1, 1e-5, 20, 15};
+    std::vector<point3D_t> point3D_ids;
+    for (size_t i = 0; i < depths.size(); ++i) {
+      point3D_ids.push_back(reconstruction.AddPoint3D(
+          Eigen::Vector3d(0, 0, depths[i] * scale), Track()));
+      for (const image_t image_id : {1, 2, 3}) {
+        reconstruction.AddObservation(point3D_ids.back(),
+                                      TrackElement(image_id, i));
+      }
+    }
+
+    Reconstruction only_negative = reconstruction;
+    EXPECT_EQ(ObservationManager(only_negative)
+                  .FilterObservationsWithNegativeDepth(
+                      /*min_relative_depth=*/0),
+              2);
+    EXPECT_FALSE(only_negative.ExistsPoint3D(point3D_ids[3]));
+    EXPECT_TRUE(only_negative.ExistsPoint3D(point3D_ids[4]));
+
+    // Median depth of 7.5 in the first two images, ignoring the negative one.
+    // Deletes the points, as only one observation is left.
+    EXPECT_EQ(obs_manager.FilterObservationsWithNegativeDepth(), 4);
+    for (size_t i = 0; i < depths.size(); ++i) {
+      EXPECT_EQ(reconstruction.ExistsPoint3D(point3D_ids[i]), i != 3 && i != 4)
+          << depths[i];
+    }
+    EXPECT_EQ(obs_manager.FilterObservationsWithNegativeDepth(), 0);
+  }
+}
+
 TEST(ObservationManager, FilterFrames) {
   Reconstruction reconstruction;
   GenerateReconstruction(4, reconstruction);

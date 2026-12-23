@@ -100,10 +100,13 @@ void BindObservationManager(py::module& m) {
            "min_track_length"_a,
            "Filter points with track length below threshold. Return the number "
            "of filtered observations.")
-      .def("filter_observations_with_negative_depth",
-           &ObservationManager::FilterObservationsWithNegativeDepth,
-           "Filter observations that have negative depth. Return the number of "
-           "filtered observations.")
+      .def(
+          "filter_observations_with_negative_depth",
+          &ObservationManager::FilterObservationsWithNegativeDepth,
+          "min_relative_depth"_a = 1e-4,
+          "Filter observations that have negative depth, or a depth below this "
+          "fraction of the median depth of the image, i.e., with the 3D point "
+          "at the camera center. Return the number of filtered observations.")
       .def("find_points3D_with_small_triangulation_angle",
            &ObservationManager::FindPoints3DWithSmallTriangulationAngle,
            "min_tri_angle"_a,
