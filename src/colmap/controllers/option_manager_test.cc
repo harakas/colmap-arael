@@ -120,6 +120,8 @@ TEST(OptionManager, GlobalMapperAraelOptions) {
       "2",
       "--GlobalMapper.ba_arael_schur_grouping",
       "OFF",
+      "--GlobalMapper.ba_arael_precision",
+      "F64",
       "--GlobalMapper.ba_arael_max_num_iterations",
       "33",
   };
@@ -139,6 +141,8 @@ TEST(OptionManager, GlobalMapperAraelOptions) {
   EXPECT_EQ(options.bundle_adjustment->arael->schur_grouping,
             AraelSchurGrouping::AUTO);
   EXPECT_EQ(global.arael->max_num_iterations, 33);
+  EXPECT_EQ(global.arael->precision, AraelPrecision::F64);
+  EXPECT_EQ(options.bundle_adjustment->arael->precision, AraelPrecision::AUTO);
   EXPECT_EQ(options.bundle_adjustment->arael->gpu, AraelGpu::NONE);
 }
 #endif  // ARAEL_ENABLED

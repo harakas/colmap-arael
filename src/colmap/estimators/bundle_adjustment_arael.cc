@@ -65,6 +65,14 @@ COLMAP_ARAEL_MODEL(ModelF32, ba_problem_f32, float, BaProblemF32)
 #endif
 #undef COLMAP_ARAEL_MODEL
 
+template <typename M>
+constexpr bool kIsF64 = std::is_same_v<typename M::Scalar, double>;
+
+// A solve's scalar in its record and its saved case.
+const char* PrecisionName(const AraelPrecision precision) {
+  return precision == AraelPrecision::F32 ? "f32" : "f64";
+}
+
 // A rotation counts as its three tangent parameters.
 constexpr int kRotationDof = 3;
 
@@ -262,8 +270,8 @@ typename M::LmConfig CreateLmConfig(
     // An f32 factorization does not resolve a damping that small against
     // the diagonal and fails on the free directions, so the f32 model
     // takes a higher one.
-    config.lambda_floor = static_cast<typename M::Scalar>(
-        std::is_same_v<typename M::Scalar, float> ? 1e-5 : 1e-8);
+    config.lambda_floor =
+        static_cast<typename M::Scalar>(kIsF64<M> ? 1e-8 : 1e-5);
   }
   if (options.rel_precision > 0) {
     config.rel_precision = options.rel_precision;
@@ -499,12 +507,12 @@ typename M::SparseOptions CreateSparseOptions(
   }
   // A GPU without f64 (Metal) factorizes an f64 solve in f32 and refines
   // its steps against the system: mixed precision. Without it the solve
-  // cannot run there.
-  if (sparse.gpu != arael::GpuBackend::None && !arael::has_f64(sparse.gpu) &&
-      !sparse.mixed_precision) {
+  // cannot run there. The f32 model runs there as it is.
+  if (kIsF64<M> && sparse.gpu != arael::GpuBackend::None &&
+      !arael::has_f64(sparse.gpu) && !sparse.mixed_precision) {
     sparse.mixed_precision = true;
     LOG_FIRST_N(INFO, 1)
-        << "arael bundle adjustment: the GPU has no f64, so its solves "
+        << "arael bundle adjustment: the GPU has no f64, so its f64 solves "
            "factorize in f32 and refine their steps "
            "(BundleAdjustmentArael.mixed_precision is on)";
   }
@@ -945,6 +953,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
 
     auto summary = std::make_shared<AraelBundleAdjustmentSummary>();
     summary->kind = kind_;
+    summary->precision = kIsF64<M> ? AraelPrecision::F64 : AraelPrecision::F32;
     summary->loss = DescribeLossFunction(options_);
     summary->site = options_.report_site;
     CountResidualsAndParameters(&summary->num_residuals,
@@ -993,9 +1002,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
               case_path.substr(0, case_path.size() - 5) + ".solve.json";
           std::ofstream out(settings);
           out << "{\"precision\": "
-              << JsonQuoted(arael_options.precision == AraelPrecision::F32
-                                ? "f32"
-                                : "f64")
+              << JsonQuoted(PrecisionName(summary->precision))
               << ", \"lm\": " << JsonLmConfig(lm_config)
               << ", \"sparse\": " << JsonSparseOptions(sparse_options)
               << ", \"record\": " << summary->JsonRecord() << "}\n";
@@ -1933,6 +1940,7 @@ std::string AraelBundleAdjustmentSummary::BriefReport() const {
          << num_accepted_iterations << " accepted, "
          << num_factorization_failures << " not factorized, "
          << num_rejected_steps << " rejected)\n"
+         << "    Precision : " << PrecisionName(precision) << "\n"
          << "         Loss : " << loss << "\n"
          << " Initial cost : " << px(initial_cost) << " [px]\n"
          << "   Final cost : " << px(final_cost) << " [px]\n";
@@ -1966,6 +1974,7 @@ std::string AraelBundleAdjustmentSummary::JsonRecord() const {
   line << std::setprecision(17);
   line << "{\"backend\": \"arael\", \"kind\": " << JsonQuoted(kind)
        << ", \"site\": " << JsonQuoted(site)
+       << ", \"precision\": " << JsonQuoted(PrecisionName(precision))
        << ", \"residuals\": " << num_residuals
        << ", \"parameters\": " << num_effective_parameters
        << ", \"iterations\": " << num_iterations
@@ -2059,10 +2068,58 @@ bool AraelHasAutoGpu() {
   return ResolveGpu(AraelGpu::AUTO).first != arael::GpuBackend::None;
 }
 
+AraelPrecision ResolveAraelPrecision(
+    const AraelBundleAdjustmentOptions& options) {
+  if (options.precision != AraelPrecision::AUTO) {
+    return options.precision;
+  }
+  const bool host_route =
+      options.envelope == AraelRouteMode::ALWAYS ||
+      options.block_supernodal == AraelRouteMode::NEVER ||
+      options.schur_solve == AraelSchurSolve::ITERATIVE_IMPLICIT;
+  if (!AraelF32Available() || options.mixed_precision || host_route ||
+      ResolveGpu(options.gpu).first == arael::GpuBackend::None) {
+    return AraelPrecision::F64;
+  }
+  return AraelPrecision::F32;
+}
+
+AraelPrecision ResolveAraelPrecision(
+    const AraelBundleAdjustmentOptions& options,
+    const Reconstruction& reconstruction) {
+  const AraelPrecision precision = ResolveAraelPrecision(options);
+  if (options.precision != AraelPrecision::AUTO ||
+      precision != AraelPrecision::F32) {
+    return precision;
+  }
+  // The box Reconstruction::Normalize scales by. At ten times its size from
+  // the origin f32 still ends at the f64 result; at a hundred times the
+  // reprojection errors begin to grow.
+  constexpr double kMaxOffsetInExtents = 10.0;
+  const Eigen::AlignedBox3d box =
+      reconstruction.ComputeBoundingBox(/*min_percentile=*/0.1,
+                                        /*max_percentile=*/0.9,
+                                        /*use_images=*/true);
+  const double extent = box.diagonal().norm();
+  const double offset = box.center().norm();
+  if (offset <= kMaxOffsetInExtents * extent) {
+    LOG_FIRST_N(INFO, 1) << "arael bundle adjustment: solves on the GPU run "
+                            "in f32 (BundleAdjustmentArael.precision AUTO)";
+    return AraelPrecision::F32;
+  }
+  LOG_FIRST_N(INFO, 1)
+      << "arael bundle adjustment: the scene, " << extent << " in size, lies "
+      << offset
+      << " from the origin, too far for f32, and is solved in f64 "
+         "(BundleAdjustmentArael.precision AUTO)";
+  return AraelPrecision::F64;
+}
+
 bool AraelGpuCanAssemble(const AraelGpu gpu, const AraelPrecision precision) {
   const auto backend = ResolveGpu(gpu).first;
-  return backend != arael::GpuBackend::None &&
-         (precision == AraelPrecision::F32 || arael::has_f64(backend));
+  const bool f32 = precision == AraelPrecision::F32 ||
+                   (precision == AraelPrecision::AUTO && AraelF32Available());
+  return backend != arael::GpuBackend::None && (f32 || arael::has_f64(backend));
 }
 
 std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
@@ -2072,7 +2129,8 @@ std::unique_ptr<BundleAdjuster> CreateDefaultAraelBundleAdjuster(
     const BundleAdjustmentPriors& priors) {
   THROW_CHECK(options.arael != nullptr);
   THROW_CHECK(options.arael->Check());
-  if (options.arael->precision == AraelPrecision::F32) {
+  if (ResolveAraelPrecision(*options.arael, reconstruction) ==
+      AraelPrecision::F32) {
 #ifdef ARAEL_F32_ENABLED
     return std::make_unique<AraelBundleAdjuster<ModelF32>>(
         options, config, reconstruction, priors);

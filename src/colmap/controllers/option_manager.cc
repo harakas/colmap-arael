@@ -1182,6 +1182,12 @@ void OptionManager::AddGlobalMapperOptions() {
                        AraelGpuFromString,
                        EnumHelpText(AraelGpuStrings()));
   AddDefaultEnumOption(
+      "GlobalMapper.ba_arael_precision",
+      &global_mapper->mapper.bundle_adjustment.arael->precision,
+      AraelPrecisionToString,
+      AraelPrecisionFromString,
+      EnumHelpText(AraelPrecisionStrings()));
+  AddDefaultEnumOption(
       "GlobalMapper.ba_arael_schur_grouping",
       &global_mapper->mapper.bundle_adjustment.arael->schur_grouping,
       AraelSchurGroupingToString,

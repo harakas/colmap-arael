@@ -1061,7 +1061,7 @@ TEST(IncrementalPipelineOptions, AraelLocalSolvesUseTheSelectedGpuByDefault) {
   options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
   EXPECT_TRUE(options.ba_local_gpu);
   for (const AraelPrecision precision :
-       {AraelPrecision::F64, AraelPrecision::F32}) {
+       {AraelPrecision::AUTO, AraelPrecision::F64, AraelPrecision::F32}) {
     options.ba_arael->precision = precision;
     for (const AraelGpu gpu : {AraelGpu::NONE,
                                AraelGpu::AUTO,
@@ -1175,12 +1175,12 @@ TEST(IncrementalPipelineOptions, AraelHostAssemblyKeepsLocalGpuSolves) {
 // Metal has no f64: the f64 model's local solves would assemble on the
 // host and refine an f32 factor, slower than solving on the host, so they
 // stay there while global bundle adjustment uses Metal. Metal assembles
-// the f32 model, whose local solves run there.
+// the f32 model, whose local solves run there; AUTO is f32 on it.
 TEST(IncrementalPipelineOptions, AraelF64LocalSolvesStayOnTheHostOnMetal) {
   IncrementalPipelineOptions options;
   options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
   options.ba_arael->gpu = AraelGpu::METAL;
-  ASSERT_EQ(options.ba_arael->precision, AraelPrecision::F64);
+  options.ba_arael->precision = AraelPrecision::F64;
   EXPECT_FALSE(options.AraelLocalSolvesOnGpu());
   EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, AraelGpu::NONE);
   EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, AraelGpu::NONE);
@@ -1189,6 +1189,12 @@ TEST(IncrementalPipelineOptions, AraelF64LocalSolvesStayOnTheHostOnMetal) {
   EXPECT_TRUE(options.AraelLocalSolvesOnGpu());
   EXPECT_EQ(options.LocalBundleAdjustment().arael->gpu, AraelGpu::METAL);
   EXPECT_EQ(options.Mapper().abs_pose_arael->gpu, AraelGpu::METAL);
+  options.ba_arael->precision = AraelPrecision::AUTO;
+  EXPECT_EQ(options.AraelLocalSolvesOnGpu(), AraelF32Available());
+  // The f64 model with an f32 factor.
+  options.ba_arael->mixed_precision = true;
+  EXPECT_FALSE(options.AraelLocalSolvesOnGpu());
+  options.ba_arael->mixed_precision = false;
   options.ba_arael->precision = AraelPrecision::F64;
   options.ba_arael->gpu = AraelGpu::CUDA;
   EXPECT_TRUE(options.AraelLocalSolvesOnGpu());

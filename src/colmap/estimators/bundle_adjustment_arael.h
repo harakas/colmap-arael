@@ -79,9 +79,10 @@ MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGpu, 0, NONE, AUTO, CUDA, HIP, METAL, CPU);
 // value, about 48 bits, in f32 arithmetic).
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGpuWide, 0, DEFAULT, F64, DF32);
 
-// The model's scalar: F64, or F32 with the parameters, the data and the
-// derivatives in f32 and each residual's value computed in f64.
-MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelPrecision, 0, F64, F32);
+// The model's scalar: F64, F32 with the parameters, the data and the
+// derivatives in f32 and each residual's value computed in f64, or AUTO:
+// F32 for a solve on a GPU, F64 on the host (ResolveAraelPrecision).
+MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelPrecision, 0, AUTO, F64, F32);
 
 // arael-specific bundle adjustment options.
 struct AraelBundleAdjustmentOptions {
@@ -164,11 +165,12 @@ struct AraelBundleAdjustmentOptions {
 
   // The model's scalar. F32 halves the model's memory, and a GPU runs the
   // assembly, the reduction and the factorization in f32 arithmetic. The
-  // result has the precision of f32 parameters. Experimental: a problem
-  // with a badly conditioned reduced system costs an f32 solve failed
-  // factorizations that an f64 solve does not have. F32 needs a build with
-  // ARAEL_F32 (AraelF32Available); without it a solve throws.
-  AraelPrecision precision = AraelPrecision::F64;
+  // result has the precision of f32 parameters. A problem with a badly
+  // conditioned reduced system costs an f32 solve failed factorizations
+  // that an f64 solve does not have. F32 needs a build with ARAEL_F32
+  // (AraelF32Available); without it a solve throws. AUTO picks per solve,
+  // see ResolveAraelPrecision.
+  AraelPrecision precision = AraelPrecision::AUTO;
 
   // Factor the reduced system in single precision and refine each damped
   // solve against it (arael's mixed precision), at most max_refinements
@@ -243,9 +245,25 @@ bool AraelF32Available();
 // Whether AUTO selected a GPU. Detection is cached for the process.
 bool AraelHasAutoGpu();
 
-// Whether the backend supports assembling this model precision. AUTO uses
-// the detected device. Explicit runtimes need not be installed for this
-// capability check. The gpu_assembly option controls actual assembly.
+// The scalar a solve with these options computes in, F64 or F32. AUTO is F32
+// on a GPU and F64 on the host. It is F64 on a GPU too when the build has
+// no single-precision model, with mixed_precision (an f64 solve with an f32
+// factor), and for the routes that leave the GPU unused (envelope ALWAYS,
+// block_supernodal NEVER, schur_solve ITERATIVE_IMPLICIT).
+AraelPrecision ResolveAraelPrecision(
+    const AraelBundleAdjustmentOptions& options);
+
+// The same for a solve of this reconstruction. AUTO is F64 also when the
+// scene lies more than ten times its size from the origin, as with map
+// coordinates: f32 rounds coordinates that large too coarsely.
+AraelPrecision ResolveAraelPrecision(
+    const AraelBundleAdjustmentOptions& options,
+    const Reconstruction& reconstruction);
+
+// Whether the backend supports assembling this model precision, F32 for
+// AUTO where the build has it. AraelGpu::AUTO uses the detected device.
+// Explicit runtimes need not be installed for this capability check. The
+// gpu_assembly option controls actual assembly.
 bool AraelGpuCanAssemble(AraelGpu gpu, AraelPrecision precision);
 
 // The arael bundle adjuster. It leaves the gauge free or holds it
@@ -274,6 +292,8 @@ struct AraelBundleAdjustmentSummary : public BundleAdjustmentSummary {
   // What was solved, for the record: "bundle adjustment" or "pose prior
   // bundle adjustment".
   std::string kind = "bundle adjustment";
+  // The model's scalar in this solve, F64 or F32.
+  AraelPrecision precision = AraelPrecision::F64;
   // Number of optimized scalar parameters, rotations counted as three.
   int num_effective_parameters = 0;
   int num_iterations = 0;

@@ -106,6 +106,12 @@ void BindBundleAdjuster(py::module& m) {
 #endif
 
 #ifdef ARAEL_ENABLED
+  auto PyAraelPrecision = py::enum_<AraelPrecision>(m, "AraelPrecision")
+                              .value("AUTO", AraelPrecision::AUTO)
+                              .value("F64", AraelPrecision::F64)
+                              .value("F32", AraelPrecision::F32);
+  AddStringToEnumConstructor(PyAraelPrecision);
+
   using AraelBASummary = AraelBundleAdjustmentSummary;
   auto PyAraelBundleAdjustmentSummary =
       py::classh<AraelBASummary, BASummary>(m, "AraelBundleAdjustmentSummary")
@@ -114,6 +120,9 @@ void BindBundleAdjuster(py::module& m) {
                          &AraelBASummary::kind,
                          "What was solved: \"bundle adjustment\" or \"pose "
                          "prior bundle adjustment\".")
+          .def_readwrite("precision",
+                         &AraelBASummary::precision,
+                         "The model's scalar in this solve, F64 or F32.")
           .def_readwrite("num_effective_parameters",
                          &AraelBASummary::num_effective_parameters)
           .def_readwrite("num_iterations", &AraelBASummary::num_iterations)
@@ -473,11 +482,6 @@ void BindBundleAdjuster(py::module& m) {
                             .value("DF32", AraelGpuWide::DF32);
   AddStringToEnumConstructor(PyAraelGpuWide);
 
-  auto PyAraelPrecision = py::enum_<AraelPrecision>(m, "AraelPrecision")
-                              .value("F64", AraelPrecision::F64)
-                              .value("F32", AraelPrecision::F32);
-  AddStringToEnumConstructor(PyAraelPrecision);
-
   auto PyAraelDriver = py::enum_<AraelDriver>(m, "AraelDriver")
                            .value("PRESET", AraelDriver::PRESET)
                            .value("NIELSEN", AraelDriver::NIELSEN);
@@ -544,10 +548,11 @@ void BindBundleAdjuster(py::module& m) {
                          &AraelBAOpts::schur_policy,
                          "Whether each step eliminates the points before "
                          "factorizing: AUTO by analysis, FORCE, NEVER.")
-          .def_readwrite("schur_grouping",
-                         &AraelBAOpts::schur_grouping,
-                         "AUTO lets arael group compatible pose and camera "
-                         "blocks in direct Schur solves. OFF keeps them separate.")
+          .def_readwrite(
+              "schur_grouping",
+              &AraelBAOpts::schur_grouping,
+              "AUTO lets arael group compatible pose and camera "
+              "blocks in direct Schur solves. OFF keeps them separate.")
           .def_readwrite("schur_solve",
                          &AraelBAOpts::schur_solve,
                          "How the reduced camera system is solved: "
@@ -586,10 +591,11 @@ void BindBundleAdjuster(py::module& m) {
                          "system: by analysis, always, never.")
           .def_readwrite("precision",
                          &AraelBAOpts::precision,
-                         "The model's scalar: F64, or F32 with the "
+                         "The model's scalar: F64, F32 with the "
                          "parameters, the data and the derivatives in f32 and "
-                         "each residual's value computed in f64. F32 needs a "
-                         "build with the single-precision model "
+                         "each residual's value computed in f64, or AUTO: F32 "
+                         "for a solve on a GPU and F64 on the host. F32 needs "
+                         "a build with the single-precision model "
                          "(arael_f32_available).")
           .def_readwrite("mixed_precision",
                          &AraelBAOpts::mixed_precision,

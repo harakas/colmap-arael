@@ -1589,7 +1589,7 @@ TEST(AraelBundleAdjuster, SchurGrouping) {
       EXPECT_EQ(result.grouping_width, group ? 8 : 0);
       EXPECT_EQ(result.gpu_reserved_bytes, 0);
       EXPECT_NE(result.BriefReport().find(group ? "Grouping : Grouped"
-                                               : "Grouping : Off"),
+                                                : "Grouping : Off"),
                 std::string::npos);
       EXPECT_NE(result.JsonRecord().find(group ? "\"grouped_pairs\": 3"
                                                : "\"grouped_pairs\": 0"),
@@ -1645,8 +1645,7 @@ TEST(AraelBundleAdjuster, AutoSchurSolveOnTheHost) {
     if (iterative) {
       EXPECT_EQ(GetAraelSummary(summary.get()).grouping_status, "Iterative");
     }
-    EXPECT_EQ(route.find("conjugate gradients") != std::string::npos,
-              iterative)
+    EXPECT_EQ(route.find("conjugate gradients") != std::string::npos, iterative)
         << route;
   }
 }
@@ -1728,7 +1727,7 @@ TEST(AraelBundleAdjuster, EmptyProblemHasNoGaugeToHold) {
   }
 }
 
-// A solve on `gpu`, or nothing when this build lacks that GPU's runtime
+// An f64 solve on `gpu`, or nothing when this build lacks that GPU's runtime
 // (ARAEL_GPU): asking for it then throws, as for a backend not compiled in.
 std::shared_ptr<BundleAdjustmentSummary> SolveAraelOnGpu(
     const AraelGpu gpu,
@@ -1736,6 +1735,7 @@ std::shared_ptr<BundleAdjustmentSummary> SolveAraelOnGpu(
     Reconstruction& reconstruction) {
   BundleAdjustmentOptions options;
   options.arael->gpu = gpu;
+  options.arael->precision = AraelPrecision::F64;
   try {
     return SolveArael(options, config, reconstruction);
   } catch (const std::invalid_argument& error) {
@@ -1811,6 +1811,10 @@ TEST(AraelBundleAdjuster, GpuCanAssemble) {
   }
   EXPECT_FALSE(AraelGpuCanAssemble(AraelGpu::METAL, AraelPrecision::F64));
   EXPECT_TRUE(AraelGpuCanAssemble(AraelGpu::METAL, AraelPrecision::F32));
+  EXPECT_EQ(AraelGpuCanAssemble(AraelGpu::METAL, AraelPrecision::AUTO),
+            AraelF32Available());
+  EXPECT_TRUE(AraelGpuCanAssemble(AraelGpu::CUDA, AraelPrecision::AUTO));
+  EXPECT_FALSE(AraelGpuCanAssemble(AraelGpu::NONE, AraelPrecision::AUTO));
 }
 
 // The machine's GPUs are listed as the options name them, and AUTO solves
@@ -1855,6 +1859,7 @@ TEST(AraelBundleAdjuster, GpuSolvesWithHostAssembly) {
   BundleAdjustmentOptions options;
   options.arael->gpu = AraelGpu::CPU;
   options.arael->gpu_assembly = false;
+  options.arael->precision = AraelPrecision::F64;
   std::shared_ptr<BundleAdjustmentSummary> summary;
   try {
     summary = SolveArael(options, config, on_gpu);
@@ -3282,6 +3287,115 @@ TEST(AraelBundleAdjuster, F32ModelReachesTheF64Result) {
       }
     }
     EXPECT_TRUE(solved_on_host);
+  }
+}
+
+// precision AUTO, the default: f32 on a GPU, f64 on the host and where the
+// options ask for an f64 solve or a route that leaves the GPU unused.
+TEST(AraelBundleAdjuster, AutoPrecisionFollowsTheOptions) {
+  AraelBundleAdjustmentOptions options;
+  ASSERT_EQ(options.precision, AraelPrecision::AUTO);
+  ASSERT_EQ(options.gpu, AraelGpu::NONE);
+  EXPECT_EQ(ResolveAraelPrecision(options), AraelPrecision::F64);
+
+  const AraelPrecision on_gpu =
+      AraelF32Available() ? AraelPrecision::F32 : AraelPrecision::F64;
+  for (const AraelGpu gpu :
+       {AraelGpu::CUDA, AraelGpu::HIP, AraelGpu::METAL, AraelGpu::CPU}) {
+    SCOPED_TRACE(gpu);
+    options.gpu = gpu;
+    EXPECT_EQ(ResolveAraelPrecision(options), on_gpu);
+  }
+  options.gpu = AraelGpu::AUTO;
+  EXPECT_EQ(ResolveAraelPrecision(options),
+            AraelHasAutoGpu() ? on_gpu : AraelPrecision::F64);
+
+  options.gpu = AraelGpu::CUDA;
+  AraelBundleAdjustmentOptions f64 = options;
+  f64.mixed_precision = true;
+  EXPECT_EQ(ResolveAraelPrecision(f64), AraelPrecision::F64);
+  f64 = options;
+  f64.envelope = AraelRouteMode::ALWAYS;
+  EXPECT_EQ(ResolveAraelPrecision(f64), AraelPrecision::F64);
+  f64 = options;
+  f64.block_supernodal = AraelRouteMode::NEVER;
+  EXPECT_EQ(ResolveAraelPrecision(f64), AraelPrecision::F64);
+  f64 = options;
+  f64.schur_solve = AraelSchurSolve::ITERATIVE_IMPLICIT;
+  EXPECT_EQ(ResolveAraelPrecision(f64), AraelPrecision::F64);
+
+  // A precision by name is kept, on the host and on a GPU.
+  for (const AraelPrecision precision :
+       {AraelPrecision::F64, AraelPrecision::F32}) {
+    options.precision = precision;
+    for (const AraelGpu gpu : {AraelGpu::NONE, AraelGpu::CUDA}) {
+      options.gpu = gpu;
+      EXPECT_EQ(ResolveAraelPrecision(options), precision);
+    }
+  }
+}
+
+// AUTO solves a scene far from the origin in f64 on a GPU too, and reaches
+// the host's result there. The scene's place is judged by its own size.
+TEST(AraelBundleAdjuster, AutoPrecisionFarFromTheOrigin) {
+  COLMAP_SKIP_WITHOUT_ARAEL_F32();
+  BundleAdjustmentConfig config;
+  Reconstruction centred = CancellationReconstruction(&config);
+  centred.Normalize();
+  const double extent =
+      centred.ComputeBoundingBox(0.1, 0.9, /*use_images=*/true)
+          .diagonal()
+          .norm();
+  BundleAdjustmentOptions options;
+  options.arael->gpu = AraelGpu::CPU;
+
+  const auto placed = [&](const double scale, const double extents) {
+    Reconstruction reconstruction = centred;
+    reconstruction.Transform(
+        Sim3d(scale,
+              Eigen::Quaterniond::Identity(),
+              Eigen::Vector3d(scale * extents * extent, 0, 0)));
+    return reconstruction;
+  };
+  for (const double scale : {1e-3, 1.0, 1e3}) {
+    SCOPED_TRACE(scale);
+    EXPECT_EQ(ResolveAraelPrecision(*options.arael, placed(scale, 0)),
+              AraelPrecision::F32);
+    EXPECT_EQ(ResolveAraelPrecision(*options.arael, placed(scale, 5)),
+              AraelPrecision::F32);
+    EXPECT_EQ(ResolveAraelPrecision(*options.arael, placed(scale, 20)),
+              AraelPrecision::F64);
+  }
+  BundleAdjustmentOptions f32 = options;
+  f32.arael->precision = AraelPrecision::F32;
+  EXPECT_EQ(ResolveAraelPrecision(*f32.arael, placed(1.0, 1e4)),
+            AraelPrecision::F32);
+
+  for (const double extents : {0.0, 1e4}) {
+    SCOPED_TRACE(extents);
+    Reconstruction on_host = placed(1.0, extents);
+    Reconstruction on_gpu = on_host;
+    const auto host_summary =
+        SolveArael(BundleAdjustmentOptions(), config, on_host);
+    const auto& host = GetAraelSummary(host_summary.get());
+    EXPECT_EQ(host.precision, AraelPrecision::F64);
+    std::shared_ptr<BundleAdjustmentSummary> summary;
+    try {
+      summary = SolveArael(options, config, on_gpu);
+    } catch (const std::invalid_argument&) {
+      GTEST_SKIP() << "this build has no CPU device (ARAEL_GPU=cpu)";
+    }
+    const auto& gpu = GetAraelSummary(summary.get());
+    const bool far = extents > 0;
+    EXPECT_TRUE(summary->IsSolutionUsable());
+    EXPECT_EQ(gpu.precision, far ? AraelPrecision::F64 : AraelPrecision::F32);
+    EXPECT_NE(gpu.JsonRecord().find(far ? "\"precision\": \"f64\""
+                                        : "\"precision\": \"f32\""),
+              std::string::npos);
+    EXPECT_NE(
+        gpu.BriefReport().find(far ? "Precision : f64" : "Precision : f32"),
+        std::string::npos);
+    EXPECT_NEAR(gpu.final_cost, host.final_cost, 1e-4 * host.final_cost);
   }
 }
 

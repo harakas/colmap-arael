@@ -242,6 +242,7 @@ def test_arael_ba_options_default_init() -> None:
     assert options.max_num_iterations == 100
     assert options.rel_precision == 1e-6
     assert options.num_threads == -1
+    assert options.precision == pycolmap.AraelPrecision.AUTO
     assert options.schur_policy == pycolmap.AraelSchurPolicy.FORCE
     assert options.schur_grouping == pycolmap.AraelSchurGrouping.AUTO
     assert options.schur_solve == pycolmap.AraelSchurSolve.FACTORIZE
@@ -487,6 +488,8 @@ def test_arael_bundle_adjustment_summary(
     ).solve()
     assert isinstance(summary, pycolmap.AraelBundleAdjustmentSummary)
     assert summary.kind == "bundle adjustment"
+    # AUTO, the default, on the host.
+    assert summary.precision == pycolmap.AraelPrecision.F64
     assert summary.grouping_status
     assert 0 <= summary.grouped_pairs <= summary.grouping_candidates
     assert summary.gpu_reserved_bytes == 0

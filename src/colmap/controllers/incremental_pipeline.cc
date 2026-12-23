@@ -34,7 +34,8 @@ void LogBundleAdjustmentSites(const IncrementalPipelineOptions& options) {
     return;
   }
 
-  const bool can_assemble = AraelGpuCanAssemble(arael.gpu, arael.precision);
+  const bool can_assemble =
+      AraelGpuCanAssemble(arael.gpu, ResolveAraelPrecision(arael));
   const char* assembly =
       can_assemble && arael.gpu_assembly ? "" : " with host assembly";
   if (global) {
@@ -322,7 +323,7 @@ bool IncrementalPipelineOptions::AraelLocalSolvesOnGpu() const {
     return false;
   }
 #ifdef ARAEL_ENABLED
-  return AraelGpuCanAssemble(ba_arael->gpu, ba_arael->precision);
+  return AraelGpuCanAssemble(ba_arael->gpu, ResolveAraelPrecision(*ba_arael));
 #else
   return true;
 #endif

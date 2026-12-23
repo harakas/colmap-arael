@@ -88,8 +88,9 @@ default, `AUTO` solves on the host when it finds no GPU, and a GPU
 asked for by name whose libraries are missing is an error.
 
 `ARAEL_F32` builds the single-precision model into the backend, for
-`BundleAdjustmentArael.precision F32`. It is on by default. Without it
-the model crate builds one model, in less time:
+`BundleAdjustmentArael.precision F32` and for solves on a GPU by
+default. It is on by default. Without it the model crate builds one
+model, in less time, and every solve is in f64:
 
 ```
 cmake -S . -B build -DARAEL_F32=OFF ...
@@ -154,7 +155,7 @@ The backend's options:
 | `BundleAdjustmentArael.max_cg_iterations` | 200 | iteration cap of the conjugate-gradient solves |
 | `BundleAdjustmentArael.ordering` | `AUTO` | elimination ordering (`AUTO`, `AMD`, `MARGINALIZE_FIRST`, `NATURAL`, `NESTED_DISSECTION`) |
 | `BundleAdjustmentArael.block_supernodal`, `.envelope` | `AUTO` | the reduced system's factorization route (`AUTO`, `ALWAYS`, `NEVER`) |
-| `BundleAdjustmentArael.precision` | `F64` | the model's scalar: `F64`, or `F32` (experimental), which keeps the parameters, the data and the derivatives in single precision and computes each residual's value in double precision. It halves the model's memory, a GPU then assembles, reduces and factorizes in single precision, and the result has the precision of single-precision parameters. `F32` needs a build with `ARAEL_F32` |
+| `BundleAdjustmentArael.precision` | `AUTO` | the model's scalar: `F64`, `F32`, or `AUTO`: `F32` for a solve on a GPU and `F64` on the host; see [Precision](#precision). `F32` needs a build with `ARAEL_F32` |
 | `BundleAdjustmentArael.mixed_precision` | 0 | factorize the reduced system in single precision and refine each solve against the double-precision system, at most `max_refinements` (4) steps, to a relative residual of `refine_tol` (1e-10) |
 | `BundleAdjustmentArael.gpu` | `NONE` | the GPU to solve on (`NONE`, `AUTO`, `CUDA`, `HIP`, `METAL`, `CPU`); see [On a GPU](#on-a-gpu) |
 | `BundleAdjustmentArael.gpu_index` | 0 | the GPU of that runtime, as the runtime numbers them; unused by `AUTO` |
@@ -163,6 +164,7 @@ The backend's options:
 | `Mapper.ba_local_gpu` | 1 | use the selected GPU for local bundle adjustment and pose refinement if it supports the model precision. Metal keeps both on the host for f64. Set to 0 to keep both on the host for any GPU |
 | `Mapper.ba_local_gauge` | `THREE_POINTS` | how local bundle adjustment holds the gauge, as `BundleAdjustmentArael.gauge` |
 | `GlobalMapper.ba_arael_gpu`, `.ba_arael_gpu_index`, `.ba_arael_max_num_iterations` | `NONE`, 0, 100 | the global mapper's GPU and iteration cap |
+| `GlobalMapper.ba_arael_precision` | `AUTO` | the global mapper's `BundleAdjustmentArael.precision` |
 | `GlobalMapper.ba_arael_schur_grouping` | `AUTO` | grouping for the standalone `global_mapper` command (`AUTO`, `OFF`) |
 | `BundleAdjustmentArael.save_dir` | empty | a directory the solves save their cases to; see [Saving a solve](#saving-a-solve) |
 
@@ -248,7 +250,7 @@ By default a capable GPU assembles the gradient and the Hessian,
 eliminates the points, factorizes the reduced camera system and runs
 the solver loop. The host analyses the problem's structure once per
 solve. `--BundleAdjustmentArael.gpu_assembly 0` keeps assembly on the
-host and still allows GPU linear solves. A GPU solve reaches
+host and still allows GPU linear solves. An f64 GPU solve reaches
 the host's result to rounding; where the cost is nearly flat, the two
 can stop at different points (the glass-cup problems of the
 [solver table](#solver-table-the-same-problem-for-every-column)).
@@ -257,8 +259,8 @@ The incremental mapper requests the selected arael GPU for global
 bundle adjustment. Local bundle adjustment and pose refinement during
 structure-less registration also use it if the GPU can assemble the
 model precision. **Metal keeps these two operations on the host for
-f64 and uses the GPU for f32.** The same rule applies when `AUTO`
-selects Metal. The default `NONE` and `AUTO` without an available GPU
+f64 and uses the GPU for f32, its default.** The same rule applies when
+`AUTO` selects Metal. The default `NONE` and `AUTO` without an available GPU
 keep all three on the host.
 
 To keep local solves on the host even on a GPU that supports the
@@ -270,7 +272,7 @@ colmap mapper ... --BundleAdjustmentArael.gpu AUTO --Mapper.ba_local_gpu 0
 
 A solve's summary and record say what ran on its GPU, for example
 `cuda:0 NVIDIA GeForce RTX 4090 (sm_89), wide f64, assembly, solves and
-loop, f64 factor`.
+loop, f32 factor, f32 system`.
 
 - A build's first solve on a GPU compiles the GPU kernels and caches
   them on disk; that solve takes seconds longer.
@@ -278,13 +280,42 @@ loop, f64 factor`.
   on the host. With a GPU, `envelope AUTO` does not take the envelope
   route; `envelope ALWAYS` and `schur_solve ITERATIVE_IMPLICIT` leave
   the GPU unused, and the log says so.
-- Metal has no double precision. A solve there factorizes in single
+- Metal has no double precision. An f64 solve there factorizes in single
   precision and refines its steps against the double-precision system
-  (`mixed_precision`, turned on for it), and the host assembles. The
+  (`mixed_precision`, turned on for it), and the host assembles. An f32
+  solve, the default there, runs on the GPU as on any other. The
   fork is not tested on a Mac. Measured on an NVIDIA GPU, the
   single-precision factorization of the mapper's reduced camera system
   often fails at the small damping a solve starts from, and each failure
   costs an attempt.
+
+### Precision
+
+`BundleAdjustmentArael.precision F32` solves with a single-precision
+model: the parameters, the data and the derivatives are in f32, and each
+residual's value is computed in f64. It halves the model's memory, and a
+GPU assembles, reduces and factorizes in f32. The result has the precision
+of f32 parameters.
+
+`AUTO`, the default, is `F32` for a solve on a GPU and `F64` on the host.
+On a GPU it is `F64` when:
+
+- the scene lies more than ten times its size from the origin, as with
+  map coordinates, which f32 rounds too coarsely. The mappers centre
+  their models, except the incremental mapper with position priors;
+  `bundle_adjuster` and `point_triangulator` solve in the coordinates
+  they are given;
+- `mixed_precision` is on, an f64 solve with an f32 factor;
+- the options choose a route that leaves the GPU unused;
+- the build has no single-precision model (`ARAEL_F32`).
+
+A solve's summary and record name its precision. To solve in f64 on a
+GPU:
+
+```
+colmap mapper ... --BundleAdjustmentArael.gpu AUTO --BundleAdjustmentArael.precision F64
+colmap global_mapper ... --GlobalMapper.ba_arael_gpu AUTO --GlobalMapper.ba_arael_precision F64
+```
 
 ### Saving a solve
 
@@ -604,8 +635,8 @@ median 0.00, the same number of images on 74 of the 76 runs.
   start it registers cameras with a focal length thousands of image
   sizes long, far from the scene, which the frame filter does not
   remove below 20 frames.
-- An experimental single-precision model
-  (`BundleAdjustmentArael.precision`), in builds with `ARAEL_F32`.
+- A single-precision model (`BundleAdjustmentArael.precision`), in builds
+  with `ARAEL_F32`, the default for solves on a GPU.
 - Fixes: the automatic reconstructor dropped the log level and did not
   pass its backend to the global mapper; the structure-less
   registration's pose refinement ignored the backend; a project file
