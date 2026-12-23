@@ -270,7 +270,8 @@ void BindReconstruction(py::module& m) {
            "output_path"_a,
            "Export 3D points to PLY format (.ply).")
       .def("extract_colors_for_image",
-           &Reconstruction::ExtractColorsForImage,
+           py::overload_cast<image_t, const std::filesystem::path&>(
+               &Reconstruction::ExtractColorsForImage),
            "image_id"_a,
            "path"_a,
            "Extract colors for 3D points of given image. Colors will be "

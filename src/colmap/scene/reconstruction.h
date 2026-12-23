@@ -21,6 +21,7 @@
 namespace colmap {
 
 struct PlyPoint;
+class Bitmap;
 class DatabaseCache;
 
 // Reconstruction class holds all information about a single reconstructed
@@ -251,6 +252,9 @@ class Reconstruction {
   // @return              True if image could be read at given path.
   bool ExtractColorsForImage(image_t image_id,
                              const std::filesystem::path& path);
+
+  // Same as above, with the image already read as RGB.
+  void ExtractColorsForImage(image_t image_id, const Bitmap& bitmap);
 
   // Extract colors for all 3D points by computing the mean color of all images.
   //
