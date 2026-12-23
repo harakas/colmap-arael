@@ -189,11 +189,24 @@ def test_colmap_reconstruction_passes_backend_and_record(
         feature="sift",
         mapper="incremental",
         quality="high",
+        max_num_features=-1,
         single_view_calibration=False,
         ba_backend="arael",
         ba_report=True,
+        colmap_extra_args=["--Mapper.init_image_id2=6"],
     )
     workspace = tmp_path / "workspace"
+    scene_info = SceneInfo(
+        dataset="dummy",
+        category="dslr",
+        scene="scene",
+        num_images=2,
+        workspace_path=workspace,
+        image_path=tmp_path / "images",
+        sparse_gt_path=tmp_path / "sparse_gt",
+        has_camera_priors=False,
+        colmap_extra_args=["--Mapper.init_image_id1=5"],
+    )
     calls = []
 
     def run_with_log(cmd: list, log_path: Path, **kwargs: Any) -> int:
@@ -203,13 +216,7 @@ def test_colmap_reconstruction_passes_backend_and_record(
     monkeypatch.setattr(utils, "_run_with_log", run_with_log)
     monkeypatch.setattr(utils, "_database_has_verified_pairs", lambda p: True)
 
-    utils.colmap_reconstruction(
-        args,
-        workspace,
-        tmp_path / "images",
-        colmap_extra_args=["--Mapper.init_image_id1=5"],
-        num_threads=2,
-    )
+    utils.colmap_reconstruction(args, scene_info, num_threads=2)
 
     assert [name for _, name in calls] == [
         "extraction.log",
@@ -218,7 +225,9 @@ def test_colmap_reconstruction_passes_backend_and_record(
     cmd, _ = calls[1]
     assert cmd[:2] == ["colmap", "automatic_reconstructor"]
     assert "--Mapper.ba_backend=ARAEL" in cmd
-    assert "--Mapper.init_image_id1=5" in cmd
+    # The scene's extra arguments, then the command line's.
+    extra = cmd.index("--Mapper.init_image_id1=5")
+    assert cmd[extra + 1] == "--Mapper.init_image_id2=6"
     record_path = workspace / "ba_report.jsonl"
     assert f"--Mapper.ba_report_path={record_path}" in cmd
     assert cmd[cmd.index("--sparse") + 1] == "1"
@@ -598,6 +607,9 @@ def test_colmap_reconstruction_fixes_camera_priors(
         quality="high",
         max_num_features=-1,
         single_view_calibration=False,
+        ba_backend=None,
+        ba_report=False,
+        colmap_extra_args=[],
     )
     commands: list[list[Any]] = []
     monkeypatch.setattr(
