@@ -79,7 +79,8 @@ void BindIncrementalTriangulator(py::module& m) {
           "PRNG seed for all stochastic methods during triangulation.")
       .def_readwrite("num_threads",
                      &Opts::num_threads,
-                     "Number of threads to complete and merge all tracks.")
+                     "Number of threads to complete images and to complete and "
+                     "merge all tracks.")
       .def("check", &Opts::Check);
   MakeDataclass(PyOpts);
 

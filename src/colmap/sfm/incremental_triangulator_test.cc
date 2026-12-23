@@ -130,6 +130,35 @@ TEST(IncrementalTriangulator, ModifiedPoints3DRemovesNonExistent) {
   EXPECT_TRUE(triangulator.GetModifiedPoints3D().empty());
 }
 
+TEST(IncrementalTriangulator, Copy) {
+  auto database = Database::Open(kInMemorySqliteDatabasePath);
+
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_options;
+  synthetic_options.num_rigs = 1;
+  synthetic_options.num_cameras_per_rig = 1;
+  synthetic_options.num_frames_per_rig = 5;
+  synthetic_options.num_points3D = 20;
+  SynthesizeDataset(synthetic_options, &reconstruction, database.get());
+
+  auto cache = DatabaseCache::Create(*database, DatabaseCache::Options());
+
+  DeleteOneObservationFromEachTrack(reconstruction);
+
+  IncrementalTriangulator::Options options;
+  options.num_threads = 4;
+
+  // The copy can be used after the original, with its threads, is destroyed.
+  auto triangulator = std::make_unique<IncrementalTriangulator>(
+      cache->CorrespondenceGraph(), reconstruction);
+  EXPECT_EQ(
+      triangulator->CompleteImage(options, reconstruction.RegImageIds().at(0)),
+      0);
+  IncrementalTriangulator copy(*triangulator);
+  triangulator.reset();
+  EXPECT_EQ(copy.CompleteAllTracks(options), synthetic_options.num_points3D);
+}
+
 TEST(IncrementalTriangulator, TriangulateImage) {
   auto database = Database::Open(kInMemorySqliteDatabasePath);
 
@@ -411,6 +440,124 @@ INSTANTIATE_TEST_SUITE_P(
     ParameterizedAllTracksTests,
     ::testing::Values(SyntheticDatasetOptions::MatchConfig::EXHAUSTIVE,
                       SyntheticDatasetOptions::MatchConfig::CHAINED));
+
+class ParameterizedCompleteImageTests
+    : public ::testing::TestWithParam<
+          std::tuple<SyntheticDatasetOptions::MatchConfig, int>> {};
+
+// With a single thread, all 2D points are tried one after the other.
+TEST_P(ParameterizedCompleteImageTests, SameAsSingleThread) {
+  const auto [match_config, max_transitivity] = GetParam();
+  auto database = Database::Open(kInMemorySqliteDatabasePath);
+  Reconstruction reconstruction1 =
+      SynthesizeImperfectReconstruction(match_config, *database);
+  for (const point3D_t point3D_id : reconstruction1.Point3DIds()) {
+    if (point3D_id % 5 == 1) {
+      reconstruction1.DeletePoint3D(point3D_id);
+    }
+  }
+  Reconstruction reconstruction2 = reconstruction1;
+  const size_t num_points3D = reconstruction1.NumPoints3D();
+  const size_t num_observations = reconstruction1.ComputeNumObservations();
+
+  const auto cache = DatabaseCache::Create(*database, DatabaseCache::Options());
+  IncrementalTriangulator triangulator1(cache->CorrespondenceGraph(),
+                                        reconstruction1);
+  IncrementalTriangulator triangulator2(cache->CorrespondenceGraph(),
+                                        reconstruction2);
+  IncrementalTriangulator::Options options1;
+  options1.max_transitivity = max_transitivity;
+  options1.num_threads = 4;
+  IncrementalTriangulator::Options options2 = options1;
+  options2.num_threads = 1;
+
+  size_t num_completed = 0;
+  for (const image_t image_id : reconstruction1.RegImageIds()) {
+    const size_t num_completed_in_image =
+        triangulator1.CompleteImage(options1, image_id);
+    EXPECT_EQ(triangulator2.CompleteImage(options2, image_id),
+              num_completed_in_image);
+    num_completed += num_completed_in_image;
+  }
+
+  // Existing 3D points have new observations, and there are new 3D points.
+  size_t modified_track_length = 0;
+  for (const point3D_t point3D_id : triangulator1.GetModifiedPoints3D()) {
+    modified_track_length += reconstruction1.Point3D(point3D_id).track.Length();
+  }
+  EXPECT_GT(modified_track_length, num_completed);
+  EXPECT_GT(reconstruction1.NumPoints3D(), num_points3D);
+  EXPECT_EQ(reconstruction1.ComputeNumObservations(),
+            num_observations + num_completed);
+
+  EXPECT_THAT(reconstruction1, ReconstructionEq(reconstruction2));
+  EXPECT_EQ(triangulator1.GetModifiedPoints3D(),
+            triangulator2.GetModifiedPoints3D());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    IncrementalTriangulator,
+    ParameterizedCompleteImageTests,
+    ::testing::Combine(
+        ::testing::Values(SyntheticDatasetOptions::MatchConfig::EXHAUSTIVE,
+                          SyntheticDatasetOptions::MatchConfig::CHAINED),
+        ::testing::Values(1, 3)));
+
+// Completing the 3D point of the first 2D point in image 1 also adds the second
+// 2D point, which could not be triangulated before. From there, one more
+// observation can be added.
+TEST(IncrementalTriangulator, CompleteImageWithAddedPoint2D) {
+  const Eigen::Vector3d xyz(0.1, 0.2, 5);
+  Reconstruction initial_reconstruction;
+  const Camera camera = Camera::CreateFromModelId(
+      /*camera_id=*/1, SimplePinholeCameraModel::model_id, 1000, 1000, 1000);
+  initial_reconstruction.AddCameraWithTrivialRig(camera);
+  auto correspondence_graph = std::make_shared<CorrespondenceGraph>();
+  // All images but the second have almost the same projection center.
+  const std::vector<double> centers = {0, 1, 0.001, 0.002};
+  for (size_t i = 0; i < centers.size(); ++i) {
+    const Rigid3d cam_from_world(Eigen::Quaterniond::Identity(),
+                                 Eigen::Vector3d(-centers[i], 0, 0));
+    const Eigen::Vector2d xy = *camera.ImgFromCam(cam_from_world * xyz);
+    Image image;
+    image.SetImageId(i + 1);
+    image.SetName(std::to_string(i + 1));
+    image.SetCameraId(camera.camera_id);
+    image.SetPoints2D(std::vector<Eigen::Vector2d>(i == 0 ? 2 : 1, xy));
+    correspondence_graph->AddImage(image.ImageId(), image.NumPoints2D());
+    initial_reconstruction.AddImageWithTrivialFrame(std::move(image),
+                                                    cam_from_world);
+  }
+  const auto add_match = [&](const image_t image_id1,
+                             const point2D_t point2D_idx1,
+                             const image_t image_id2,
+                             const point2D_t point2D_idx2) {
+    TwoViewGeometry two_view_geometry;
+    two_view_geometry.inlier_matches.emplace_back(point2D_idx1, point2D_idx2);
+    correspondence_graph->AddTwoViewGeometry(
+        image_id1, image_id2, two_view_geometry);
+  };
+  add_match(1, 0, 2, 0);
+  add_match(2, 0, 3, 0);
+  add_match(1, 1, 3, 0);
+  add_match(1, 1, 4, 0);
+  correspondence_graph->Finalize();
+  Track track;
+  track.AddElement(1, 0);
+  track.AddElement(2, 0);
+  const point3D_t point3D_id = initial_reconstruction.AddPoint3D(xyz, track);
+
+  IncrementalTriangulator::Options options;
+  options.complete_max_transitivity = 2;
+  for (const int num_threads : {1, 4}) {
+    options.num_threads = num_threads;
+    Reconstruction reconstruction = initial_reconstruction;
+    IncrementalTriangulator triangulator(correspondence_graph, reconstruction);
+    EXPECT_EQ(triangulator.CompleteImage(options, /*image_id=*/1), 3);
+    EXPECT_EQ(reconstruction.NumPoints3D(), 1);
+    EXPECT_EQ(reconstruction.Point3D(point3D_id).track.Length(), 5);
+  }
+}
 
 TEST(IncrementalTriangulator, Retriangulate) {
   auto database = Database::Open(kInMemorySqliteDatabasePath);

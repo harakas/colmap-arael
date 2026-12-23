@@ -2,10 +2,7 @@
 
 #include "colmap/sfm/incremental_triangulator.h"
 
-#include "colmap/estimators/triangulation.h"
 #include "colmap/scene/projection.h"
-#include "colmap/util/hash_containers.h"
-#include "colmap/util/threading.h"
 
 #include <algorithm>
 #include <functional>
@@ -146,8 +143,7 @@ size_t IncrementalTriangulator::CompleteImage(const Options& options,
     return num_tris;
   }
 
-  const Camera& camera = *image.CameraPtr();
-  if (HasCameraBogusParams(options, camera)) {
+  if (HasCameraBogusParams(options, *image.CameraPtr())) {
     return num_tris;
   }
 
@@ -159,63 +155,36 @@ size_t IncrementalTriangulator::CompleteImage(const Options& options,
   tri_options.ransac_options.max_error = options.complete_max_reproj_error;
   tri_options.ransac_options.random_seed = options.random_seed;
 
-  // Correspondence data for reference observation in given image. We iterate
-  // over all observations of the image and each observation once becomes
-  // the reference correspondence.
-  CorrData ref_corr_data;
-  ref_corr_data.image_id = image_id;
-  ref_corr_data.image = &image;
-  ref_corr_data.camera = &camera;
-
-  // Container for correspondences from reference observation to other images.
-  std::vector<CorrData> corrs_data;
+  // During this function, points and poses do not change and 2D points only
+  // gain a 3D point. A 2D point that cannot be completed or triangulated at the
+  // start thus never can.
+  const std::vector<CompletionStatus> status =
+      FindCompletionStatus(options, tri_options, image_id);
 
   for (point2D_t point2D_idx = 0; point2D_idx < image.NumPoints2D();
        ++point2D_idx) {
     const Point2D& point2D = image.Point2D(point2D_idx);
     if (point2D.HasPoint3D()) {
-      // Complete existing track.
-      num_tris += Complete(options, point2D.point3D_id);
-      continue;
-    }
-
-    if (options.ignore_two_view_tracks &&
-        correspondence_graph_->IsTwoViewObservation(image_id, point2D_idx)) {
-      continue;
-    }
-
-    const size_t num_triangulated =
-        Find(options,
-             image_id,
-             point2D_idx,
-             static_cast<size_t>(options.max_transitivity),
-             &corrs_data);
-    if (num_triangulated || corrs_data.empty()) {
-      continue;
-    }
-
-    ref_corr_data.point2D = &point2D;
-    ref_corr_data.point2D_idx = point2D_idx;
-    corrs_data.push_back(ref_corr_data);
-
-    // Estimate triangulation.
-    Eigen::Vector3d xyz;
-    std::vector<char> inlier_mask;
-    if (!TriangulateTrack(tri_options, corrs_data, inlier_mask, xyz)) {
-      continue;
-    }
-
-    // Add inliers to estimated track.
-    Track track;
-    track.Reserve(corrs_data.size());
-    for (size_t i = 0; i < inlier_mask.size(); ++i) {
-      if (inlier_mask[i]) {
-        const CorrData& corr_data = corrs_data[i];
-        track.AddElement(corr_data.image_id, corr_data.point2D_idx);
-        num_tris += 1;
+      // Complete existing track. The 2D point may have been added to it above,
+      // in which case it is not yet known whether it can be completed.
+      if (status[point2D_idx] != CompletionStatus::CANNOT_COMPLETE) {
+        num_tris += Complete(options, point2D.point3D_id);
       }
+      continue;
     }
 
+    if (status[point2D_idx] == CompletionStatus::CANNOT_TRIANGULATE) {
+      continue;
+    }
+
+    Eigen::Vector3d xyz;
+    Track track;
+    if (!TriangulateObservation(
+            options, tri_options, image_id, point2D_idx, &xyz, &track)) {
+      continue;
+    }
+
+    num_tris += track.Length();
     const point3D_t point3D_id = obs_manager_->AddPoint3D(xyz, track);
     modified_point3D_ids_.insert(point3D_id);
   }
@@ -591,12 +560,12 @@ size_t IncrementalTriangulator::Continue(
 }
 
 FlatHashSet<point3D_t> IncrementalTriangulator::FindMergeablePoints3D(
-    const Options& options) const {
+    const Options& options) {
   struct ThreadData {
     FlatHashSet<point3D_t> mergeable_point3D_ids;
     FlatHashSet<std::pair<point3D_t, point3D_t>, PairHash> tried_point3D_ids;
   };
-  ThreadPool thread_pool(options.num_threads);
+  ThreadPool& thread_pool = GetThreadPool(options);
   std::vector<ThreadData> thread_data(thread_pool.NumThreads());
 
   const auto find_in_image = [&](const image_t image_id, const Image& image) {
@@ -653,11 +622,11 @@ FlatHashSet<point3D_t> IncrementalTriangulator::FindMergeablePoints3D(
 }
 
 FlatHashSet<point3D_t> IncrementalTriangulator::FindCompletablePoints3D(
-    const Options& options) const {
+    const Options& options) {
   const double max_squared_reproj_error =
       options.complete_max_reproj_error * options.complete_max_reproj_error;
 
-  ThreadPool thread_pool(options.num_threads);
+  ThreadPool& thread_pool = GetThreadPool(options);
   std::vector<FlatHashSet<point3D_t>> thread_point3D_ids(
       thread_pool.NumThreads());
 
@@ -721,6 +690,164 @@ FlatHashSet<point3D_t> IncrementalTriangulator::FindCompletablePoints3D(
     completable_point3D_ids.insert(point3D_ids.begin(), point3D_ids.end());
   }
   return completable_point3D_ids;
+}
+
+std::vector<IncrementalTriangulator::CompletionStatus>
+IncrementalTriangulator::FindCompletionStatus(
+    const Options& options,
+    const EstimateTriangulationOptions& tri_options,
+    const image_t image_id) {
+  const Image& image = reconstruction_.Image(image_id);
+  std::vector<CompletionStatus> status(image.NumPoints2D(),
+                                       CompletionStatus::MAYBE);
+  if (GetEffectiveNumThreads(options.num_threads) == 1) {
+    return status;
+  }
+
+  const auto find_in_range = [&](const point2D_t begin, const point2D_t end) {
+    for (point2D_t point2D_idx = begin; point2D_idx < end; ++point2D_idx) {
+      Eigen::Vector3d xyz;
+      Track track;
+      const Point2D& point2D = image.Point2D(point2D_idx);
+      if (point2D.HasPoint3D()) {
+        if (!CanComplete(options,
+                         reconstruction_.Point3D(point2D.point3D_id))) {
+          status[point2D_idx] = CompletionStatus::CANNOT_COMPLETE;
+        }
+      } else if (!TriangulateObservation(options,
+                                         tri_options,
+                                         image_id,
+                                         point2D_idx,
+                                         &xyz,
+                                         &track)) {
+        status[point2D_idx] = CompletionStatus::CANNOT_TRIANGULATE;
+      }
+    }
+  };
+
+  constexpr point2D_t kNumPoints2DPerTask = 256;
+  ThreadPool& thread_pool = GetThreadPool(options);
+  for (point2D_t begin = 0; begin < image.NumPoints2D();
+       begin += kNumPoints2DPerTask) {
+    thread_pool.AddTask(
+        find_in_range,
+        begin,
+        std::min(begin + kNumPoints2DPerTask, image.NumPoints2D()));
+  }
+  thread_pool.Wait();
+
+  return status;
+}
+
+bool IncrementalTriangulator::CanComplete(const Options& options,
+                                          const Point3D& point3D) const {
+  const double max_squared_reproj_error =
+      options.complete_max_reproj_error * options.complete_max_reproj_error;
+
+  // Transitive correspondences only follow after a direct correspondence is
+  // added, so they do not need to be considered.
+  for (const TrackElement& track_el : point3D.track.Elements()) {
+    const auto corr_range = correspondence_graph_->FindCorrespondences(
+        track_el.image_id, track_el.point2D_idx);
+    for (const auto* corr = corr_range.beg; corr < corr_range.end; ++corr) {
+      const Image& image = reconstruction_.Image(corr->image_id);
+      const Point2D& point2D = image.Point2D(corr->point2D_idx);
+      if (point2D.HasPoint3D() || !image.HasPose()) {
+        continue;
+      }
+
+      const Camera& camera = *image.CameraPtr();
+      if (camera.HasBogusParams(options.min_focal_length_ratio,
+                                options.max_focal_length_ratio,
+                                options.max_extra_param)) {
+        continue;
+      }
+
+      if (CalculateSquaredReprojectionError(
+              point2D.xy, point3D.xyz, image.CamFromWorld(), camera) >
+          max_squared_reproj_error) {
+        continue;
+      }
+
+      return true;
+    }
+  }
+
+  return false;
+}
+
+bool IncrementalTriangulator::TriangulateObservation(
+    const Options& options,
+    const EstimateTriangulationOptions& tri_options,
+    const image_t image_id,
+    const point2D_t point2D_idx,
+    Eigen::Vector3d* xyz,
+    Track* track) const {
+  if (options.ignore_two_view_tracks &&
+      correspondence_graph_->IsTwoViewObservation(image_id, point2D_idx)) {
+    return false;
+  }
+
+  std::vector<CorrespondenceGraph::Correspondence> corrs;
+  correspondence_graph_->ExtractTransitiveCorrespondences(
+      image_id,
+      point2D_idx,
+      static_cast<size_t>(options.max_transitivity),
+      &corrs);
+
+  std::vector<CorrData> corrs_data;
+  corrs_data.reserve(corrs.size() + 1);
+  for (const auto& corr : corrs) {
+    const Image& corr_image = reconstruction_.Image(corr.image_id);
+    if (!corr_image.HasPose()) {
+      continue;
+    }
+
+    const Camera& corr_camera = *corr_image.CameraPtr();
+    if (corr_camera.HasBogusParams(options.min_focal_length_ratio,
+                                   options.max_focal_length_ratio,
+                                   options.max_extra_param)) {
+      continue;
+    }
+
+    const Point2D& corr_point2D = corr_image.Point2D(corr.point2D_idx);
+    if (corr_point2D.HasPoint3D()) {
+      return false;
+    }
+
+    corrs_data.push_back({corr.image_id,
+                          corr.point2D_idx,
+                          &corr_image,
+                          &corr_camera,
+                          &corr_point2D});
+  }
+  if (corrs_data.empty()) {
+    return false;
+  }
+
+  const Image& image = reconstruction_.Image(image_id);
+  corrs_data.push_back({image_id,
+                        point2D_idx,
+                        &image,
+                        image.CameraPtr(),
+                        &image.Point2D(point2D_idx)});
+
+  // Estimate triangulation.
+  std::vector<char> inlier_mask;
+  if (!TriangulateTrack(tri_options, corrs_data, inlier_mask, *xyz)) {
+    return false;
+  }
+
+  // Add inliers to estimated track.
+  *track = Track();
+  track->Reserve(corrs_data.size());
+  for (size_t i = 0; i < inlier_mask.size(); ++i) {
+    if (inlier_mask[i]) {
+      track->AddElement(corrs_data[i].image_id, corrs_data[i].point2D_idx);
+    }
+  }
+
+  return true;
 }
 
 bool IncrementalTriangulator::CanMerge(const Options& options,
@@ -899,6 +1026,14 @@ size_t IncrementalTriangulator::Complete(const Options& options,
   }
 
   return num_completed;
+}
+
+ThreadPool& IncrementalTriangulator::GetThreadPool(const Options& options) {
+  const size_t num_threads = GetEffectiveNumThreads(options.num_threads);
+  if (!thread_pool_ || thread_pool_->NumThreads() != num_threads) {
+    thread_pool_ = std::make_shared<ThreadPool>(num_threads);
+  }
+  return *thread_pool_;
 }
 
 bool IncrementalTriangulator::HasCameraBogusParams(const Options& options,

@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "colmap/estimators/triangulation.h"
 #include "colmap/scene/correspondence_graph.h"
 #include "colmap/scene/reconstruction.h"
 #include "colmap/sfm/observation_manager.h"
 #include "colmap/util/hash_containers.h"
+#include "colmap/util/threading.h"
 
 #include <memory>
 
@@ -60,8 +62,8 @@ class IncrementalTriangulator {
     // PRNG seed for all stochastic methods during triangulation.
     int random_seed = -1;
 
-    // Number of threads to complete and merge all tracks. The results do not
-    // depend on it.
+    // Number of threads to complete images and to complete and merge all
+    // tracks. The results do not depend on it.
     int num_threads = -1;
 
     bool Check() const;
@@ -163,8 +165,38 @@ class IncrementalTriangulator {
   // Find all 3D points that `Merge` or `Complete` would change. Much faster
   // than trying each 3D point, as they only change few points in a refined
   // model.
-  FlatHashSet<point3D_t> FindMergeablePoints3D(const Options& options) const;
-  FlatHashSet<point3D_t> FindCompletablePoints3D(const Options& options) const;
+  FlatHashSet<point3D_t> FindMergeablePoints3D(const Options& options);
+  FlatHashSet<point3D_t> FindCompletablePoints3D(const Options& options);
+
+  // What `CompleteImage` can do for a 2D point.
+  enum class CompletionStatus : char {
+    // Not tested, or it changes the reconstruction.
+    MAYBE,
+    // `Complete` does not change its 3D point.
+    CANNOT_COMPLETE,
+    // It has no 3D point and cannot be triangulated.
+    CANNOT_TRIANGULATE,
+  };
+
+  // Test all 2D points of an image without changing the reconstruction, as
+  // `CompleteImage` changes few of them. With a single thread, no 2D point is
+  // tested.
+  std::vector<CompletionStatus> FindCompletionStatus(
+      const Options& options,
+      const EstimateTriangulationOptions& tri_options,
+      image_t image_id);
+
+  // Check if `Complete` would add an observation to the 3D point.
+  bool CanComplete(const Options& options, const Point3D& point3D) const;
+
+  // Try to triangulate a 2D point without a 3D point from all its
+  // correspondences, if none of them has a 3D point.
+  bool TriangulateObservation(const Options& options,
+                              const EstimateTriangulationOptions& tri_options,
+                              image_t image_id,
+                              point2D_t point2D_idx,
+                              Eigen::Vector3d* xyz,
+                              Track* track) const;
 
   // Check if all observations are inliers after merging the two 3D points.
   bool CanMerge(const Options& options,
@@ -176,6 +208,9 @@ class IncrementalTriangulator {
 
   // Try to transitively complete the track of a 3D point.
   size_t Complete(const Options& options, point3D_t point3D_id);
+
+  // The threads to find changes with. Started once, as the calls are short.
+  ThreadPool& GetThreadPool(const Options& options);
 
   // Check if camera has bogus parameters and cache the result.
   bool HasCameraBogusParams(const Options& options, const Camera& camera);
@@ -189,6 +224,9 @@ class IncrementalTriangulator {
 
   // Class that is responsible for keeping track of 3D point statistics.
   std::shared_ptr<ObservationManager> obs_manager_;
+
+  // Shared with copies of this object, like the observation manager.
+  std::shared_ptr<ThreadPool> thread_pool_;
 
   // Cache for cameras with bogus parameters.
   FlatHashMap<camera_t, bool> camera_has_bogus_params_;
