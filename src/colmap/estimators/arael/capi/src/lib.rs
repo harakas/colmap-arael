@@ -1720,6 +1720,21 @@ pub unsafe extern "C" fn ba_problem_gpu_available(out: *mut CGpuInfo, cap: u64) 
     gpus.len() as u64
 }
 
+/// Whether the shim was built with the runtime of `backend`, a GpuBackend
+/// value (arael's GpuBackend::compiled_in); false for the values that name
+/// no runtime.
+#[no_mangle]
+pub extern "C" fn ba_problem_gpu_runtime(backend: u32) -> bool {
+    use arael::simple_lm::GpuBackend;
+    match backend {
+        1 => GpuBackend::Cuda.compiled_in(),
+        2 => GpuBackend::Hip.compiled_in(),
+        3 => GpuBackend::Cpu.compiled_in(),
+        4 => GpuBackend::Metal.compiled_in(),
+        _ => false,
+    }
+}
+
 /// The preferred GPU of the machine (arael's GpuDevice::detect, which
 /// logs what it found): true and the GPU in `out`, false with `out`
 /// untouched without one.
@@ -10302,6 +10317,21 @@ pub unsafe extern "C" fn ba_problem_f32_gpu_available(out: *mut CGpuInfo, cap: u
         *out.add(i) = c_gpu_info(g);
     }
     gpus.len() as u64
+}
+
+/// Whether the shim was built with the runtime of `backend`, a GpuBackend
+/// value (arael's GpuBackend::compiled_in); false for the values that name
+/// no runtime.
+#[no_mangle]
+pub extern "C" fn ba_problem_f32_gpu_runtime(backend: u32) -> bool {
+    use arael::simple_lm::GpuBackend;
+    match backend {
+        1 => GpuBackend::Cuda.compiled_in(),
+        2 => GpuBackend::Hip.compiled_in(),
+        3 => GpuBackend::Cpu.compiled_in(),
+        4 => GpuBackend::Metal.compiled_in(),
+        _ => false,
+    }
 }
 
 /// The preferred GPU of the machine (arael's GpuDevice::detect, which
