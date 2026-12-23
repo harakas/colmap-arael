@@ -3,6 +3,8 @@
 #pragma once
 
 #include "colmap/estimators/bundle_adjustment_arael.h"
+#include "colmap/scene/camera.h"
+#include "colmap/util/logging.h"
 
 #include <cmath>
 #include <cstddef>
@@ -10,6 +12,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <arael/eigen.hpp>
 #include <arael/solver.hpp>
@@ -43,6 +46,94 @@ struct AraelExtras {
 #undef COLMAP_ARAEL_SET_OPTIMIZE
 #undef COLMAP_ARAEL_OPTIMIZE
 };
+
+// The camera's `model` index in the model crate; throws for a model the
+// backend lacks.
+uint32_t CheckSupportedCameraModel(const Camera& camera);
+
+// The camera entity's `check`, the test of whether its model projects a
+// point, by the `model` index.
+uint32_t AraelProjectionCheck(uint32_t model);
+
+// Which intrinsics of a camera handle are optimized, by COLMAP's
+// refinement groups (focal length, principal point, extra parameters).
+// `fy` of a model with one focal length, the extra parameters past the
+// model's own and the metadata parameters stay constant, as do the
+// focal lengths and principal point of a model without them.
+template <typename Cam>
+void SetIntrinsicsOptimize(Cam cam,
+                           const Camera& camera,
+                           const bool focal,
+                           const bool pp,
+                           const bool extra) {
+  const size_t num_focal = camera.FocalLengthIdxs().size();
+  cam.set_fx_optimize(focal && num_focal > 0);
+  cam.set_fy_optimize(focal && num_focal == 2);
+  cam.set_pp_optimize(pp && !camera.PrincipalPointIdxs().empty());
+  const size_t num_extra = camera.ExtraParamsIdxs().size();
+  for (size_t i = 0; i < AraelExtras<Cam>::kNum; ++i) {
+    (cam.*AraelExtras<Cam>::kSetOptimize[i])(extra && i < num_extra);
+  }
+}
+
+// A COLMAP camera's model and intrinsics into a camera handle, every
+// intrinsic constant. A model with one focal length has it in `fx`
+// and, unused, in `fy`. The extra parameters, then the metadata
+// parameters (EQUIRECTANGULAR's image width and height), fill `e0`
+// onwards. A model without a focal length or principal point leaves
+// them at 1 and 0, unused.
+template <typename Cam>
+void SetIntrinsics(Cam cam, const Camera& camera) {
+  using Scalar = typename AraelExtras<Cam>::Scalar;
+  const std::vector<double>& p = camera.params;
+  const span<const size_t> focal = camera.FocalLengthIdxs();
+  const span<const size_t> pp = camera.PrincipalPointIdxs();
+  const span<const size_t> extra = camera.ExtraParamsIdxs();
+  const span<const size_t> metadata = camera.MetaDataParamsIdxs();
+  THROW_CHECK_LE(extra.size() + metadata.size(), AraelExtras<Cam>::kNum);
+  const uint32_t model = CheckSupportedCameraModel(camera);
+  cam.set_model(model);
+  cam.set_check(AraelProjectionCheck(model));
+  cam.set_fx(static_cast<Scalar>(focal.empty() ? 1.0 : p[focal[0]]));
+  cam.set_fy(
+      static_cast<Scalar>(focal.empty() ? 1.0 : p[focal[focal.size() - 1]]));
+  if (pp.empty()) {
+    cam.set_pp({Scalar(0), Scalar(0)});
+  } else {
+    cam.set_pp({static_cast<Scalar>(p[pp[0]]), static_cast<Scalar>(p[pp[1]])});
+  }
+  for (size_t i = 0; i < extra.size(); ++i) {
+    (cam.*AraelExtras<Cam>::kSet[i])(static_cast<Scalar>(p[extra[i]]));
+  }
+  for (size_t i = 0; i < metadata.size(); ++i) {
+    (cam.*AraelExtras<Cam>::kSet[extra.size() + i])(
+        static_cast<Scalar>(p[metadata[i]]));
+  }
+  SetIntrinsicsOptimize(cam, camera, false, false, false);
+}
+
+// The camera handle's intrinsics into the COLMAP camera's parameters;
+// the metadata parameters are never optimized and stay as they are.
+template <typename Cam>
+void GetIntrinsics(Cam cam, Camera& camera) {
+  std::vector<double>& p = camera.params;
+  const span<const size_t> focal = camera.FocalLengthIdxs();
+  const span<const size_t> pp = camera.PrincipalPointIdxs();
+  const span<const size_t> extra = camera.ExtraParamsIdxs();
+  if (!focal.empty()) {
+    p[focal[0]] = cam.fx();
+  }
+  if (focal.size() == 2) {
+    p[focal[1]] = cam.fy();
+  }
+  if (!pp.empty()) {
+    p[pp[0]] = cam.pp().x;
+    p[pp[1]] = cam.pp().y;
+  }
+  for (size_t i = 0; i < extra.size(); ++i) {
+    p[extra[i]] = (cam.*AraelExtras<Cam>::kGet[i])();
+  }
+}
 
 // Check the whole candidate before writing any part of it. Rotation
 // increments in the solver's parameter vector are zero after acceptance,
@@ -108,7 +199,8 @@ void HandleAraelSolveFailure(Problem& problem,
   // The next call on the model can invalidate the error text.
   const std::string detail =
       error.message == nullptr ? "" : std::string(": ") + error.message;
-  if (error.partial && error.failure.kind == arael::SolveFailureKind::CostJump &&
+  if (error.partial &&
+      error.failure.kind == arael::SolveFailureKind::CostJump &&
       HasFiniteAraelParameters(problem)) {
     write_back();
     summary.termination_type = BundleAdjustmentTerminationType::NO_CONVERGENCE;

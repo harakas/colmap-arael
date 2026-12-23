@@ -442,8 +442,7 @@ void BindIncrementalMapperOptions(py::module& m) {
                      "pose estimation.")
       .def_readwrite("abs_pose_backend",
                      &Opts::abs_pose_backend,
-                     "Bundle adjustment backend of the structure-less "
-                     "registration's pose refinement.")
+                     "Backend of the pose refinement in a registration.")
       .def_readwrite("ba_report_path",
                      &Opts::ba_report_path,
                      "File every registration's pose refinement appends its "

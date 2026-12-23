@@ -32,6 +32,46 @@ def test_absolute_pose_refinement_options_default_init() -> None:
     assert options is not None
 
 
+def test_absolute_pose_refinement_options_backend_readwrite() -> None:
+    options = pycolmap.AbsolutePoseRefinementOptions()
+    assert options.backend == pycolmap.BundleAdjustmentOptions().backend
+    options.backend = pycolmap.BundleAdjustmentBackend.CERES
+    assert options.backend == pycolmap.BundleAdjustmentBackend.CERES
+    options.backend = "ARAEL"
+    assert options.backend == pycolmap.BundleAdjustmentBackend.ARAEL
+
+
+def test_refine_absolute_pose_with_the_default_backend() -> None:
+    camera = pycolmap.Camera(
+        model="SIMPLE_RADIAL",
+        width=1024,
+        height=768,
+        params=[1000, 512, 384, 0],
+    )
+    rng = np.random.default_rng(0)
+    points3D = rng.uniform(-1.0, 1.0, size=(50, 3))
+    points3D[:, 2] += 4.0
+    points2D = camera.img_from_cam(points3D)
+    inlier_mask = np.ones(len(points3D), dtype=bool)
+    init = pycolmap.Rigid3d(
+        pycolmap.Rotation3d(), np.array([0.05, -0.02, 0.03])
+    )
+    for return_covariance in (False, True):
+        result = pycolmap.refine_absolute_pose(
+            init,
+            points2D,
+            points3D,
+            inlier_mask,
+            camera,
+            return_covariance=return_covariance,
+        )
+        assert result is not None
+        assert ("covariance" in result) == return_covariance
+        np.testing.assert_allclose(
+            result["cam_from_world"].matrix(), np.eye(3, 4), atol=1e-6
+        )
+
+
 def test_absolute_pose_refinement_options_gradient_tolerance_readwrite() -> (
     None
 ):

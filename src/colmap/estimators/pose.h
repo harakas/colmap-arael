@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "colmap/estimators/bundle_adjustment.h"
 #include "colmap/geometry/pose.h"
 #include "colmap/geometry/rigid3.h"
 #include "colmap/optim/ransac.h"
@@ -47,7 +48,12 @@ struct AbsolutePoseEstimationOptions {
 };
 
 struct AbsolutePoseRefinementOptions {
-  // Convergence criterion.
+  // The solver of RefineAbsolutePose(): arael for ARAEL, Ceres for any other
+  // value. A refinement with a position prior or with a covariance is solved
+  // with Ceres, and so is every RefineGeneralizedAbsolutePose().
+  BundleAdjustmentBackend backend = DefaultBundleAdjustmentBackend();
+
+  // Convergence criterion of the Ceres solver.
   double gradient_tolerance = 1.0;
 
   // Maximum number of solver iterations.

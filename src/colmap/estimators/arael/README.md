@@ -13,10 +13,16 @@ constant-parameter settings, and position priors (`colmap
 pose_prior_mapper`, `--Mapper.use_prior_position`) with the Ceres
 backend's alignment, weighting and robust loss. It leaves the gauge free,
 as the Ceres backend does, except in the incremental mapper's local
-bundle adjustment, which holds it with three points. A registration's
-pose refinement (`RefineAbsolutePose`) stays with
-Ceres; the structure-less registration's bundle adjustment follows the
-backend.
+bundle adjustment, which holds it with three points.
+
+It also refines the pose of an image at its registration
+(`RefineAbsolutePose`, `../pose_arael.cc`), with the focal length and the
+extra parameters when the mapper asks for them. The mapper's local backend
+(`Mapper.ba_local_backend`) selects the solver. The model has the same
+residuals and Cauchy loss as the Ceres solve and no f32 or GPU form: it runs
+in f64 on one host thread. Ceres solves a refinement with a position prior
+or with a covariance. The structure-less registration's pose refinement is a
+bundle adjustment, with the backend's precision and GPU.
 
 The backend is a model crate (`src/lib.rs`), from which arael's build
 tool generates a C library and a C++ interface (`capi/`, `cxx/`, both

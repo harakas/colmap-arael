@@ -1018,6 +1018,20 @@ TEST(IncrementalPipelineOptions, AraelLocalSolvesUseTheSelectedGpuByDefault) {
   }
 }
 
+// The pose refinement of a registration uses the local backend.
+TEST(IncrementalPipelineOptions, PoseRefinementBackend) {
+  IncrementalPipelineOptions options;
+  for (const auto local :
+       {BundleAdjustmentBackend::CERES, BundleAdjustmentBackend::ARAEL}) {
+    for (const auto global :
+         {BundleAdjustmentBackend::CERES, BundleAdjustmentBackend::ARAEL}) {
+      options.ba_local_backend = local;
+      options.ba_global_backend = global;
+      EXPECT_EQ(options.Mapper().abs_pose_backend, local);
+    }
+  }
+}
+
 #ifdef ARAEL_ENABLED
 std::string AraelPipelineLog(const AraelGpu gpu,
                              const bool gpu_assembly = true) {

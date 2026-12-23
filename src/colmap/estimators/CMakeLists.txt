@@ -32,6 +32,7 @@ if(ARAEL_ENABLED)
         bundle_adjustment_arael.h
         bundle_adjustment_arael_internal.h
         bundle_adjustment_arael.cc
+        pose_arael.h pose_arael.cc
     )
 endif()
 
@@ -134,6 +135,11 @@ if(ARAEL_ENABLED)
     COLMAP_ADD_TEST(
         NAME bundle_adjustment_arael_test
         SRCS bundle_adjustment_arael_test.cc
+        LINK_LIBS colmap_estimators
+    )
+    COLMAP_ADD_TEST(
+        NAME pose_arael_test
+        SRCS pose_arael_test.cc
         LINK_LIBS colmap_estimators
     )
 endif()

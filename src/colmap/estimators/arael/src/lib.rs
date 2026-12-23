@@ -1,4 +1,6 @@
-//! Bundle adjustment model for the COLMAP arael backend.
+//! Models for the COLMAP arael backend: bundle adjustment
+//! ([`BaProblem`], [`BaProblemF32`]) and the pose refinement of one image
+//! at its registration ([`PoseProblem`], f64, always on the host).
 //!
 //! The incremental mapper requests the selected GPU for global bundle
 //! adjustment. Local bundle adjustment and pose refinement during
@@ -724,4 +726,68 @@ pub struct BaProblemF32 {
     pub prior_loss: u32,
     /// Squared scale of the position priors' loss.
     pub prior_k2: f32,
+}
+
+// ---------------------------------------------------------------------------
+// Pose refinement: one image and its camera against fixed points
+// (RefineAbsolutePose). The pose and the intrinsics are one entity, so
+// the Hessian is a single small block.
+// ---------------------------------------------------------------------------
+
+/// An image and its own camera: the world-to-camera pose, then the fields
+/// of [`Cam`].
+#[arael::model]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct PoseView<T: Float> {
+    pub model: u32,
+    pub check: u32,
+    pub rot: QuaternionParam<T>,
+    pub tx: Param<T>,
+    pub ty: Param<T>,
+    pub tz: Param<T>,
+    pub fx: Param<T>,
+    pub fy: Param<T>,
+    pub e0: Param<T>,
+    pub e1: Param<T>,
+    pub e2: Param<T>,
+    pub e3: Param<T>,
+    pub e4: Param<T>,
+    pub e5: Param<T>,
+    pub e6: Param<T>,
+    pub e7: Param<T>,
+    pub e8: Param<T>,
+    pub e9: Param<T>,
+    pub e10: Param<T>,
+    pub e11: Param<T>,
+    pub pp: Param<vect2<T>>,
+    pub obs: std::vec::Vec<PoseObservation<T>>,
+    #[serde(skip)]
+    pub hb: VarSelfBlock<PoseView<T>, T>,
+}
+
+/// One observation of a fixed world point: pixel `px` of `point`.
+#[arael::model]
+#[arael(constraint(parent.hb, name = "pixel",
+    loss = |s| loss_cauchy(s, root.k2), {
+    project(in_rig(poseview.rot.rotation_matrix(), poseview.tx, poseview.ty, poseview.tz,
+                   poseobservation.point),
+        poseview.model, poseview.check, poseview.fx, poseview.fy, poseview.pp,
+        poseview.e0, poseview.e1, poseview.e2, poseview.e3, poseview.e4, poseview.e5,
+        poseview.e6, poseview.e7, poseview.e8, poseview.e9, poseview.e10, poseview.e11,
+        poseobservation.px)
+}))]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct PoseObservation<T: Float> {
+    pub point: vect3<T>,
+    pub px: vect2<T>,
+}
+
+/// One pose refinement, under a Cauchy loss.
+#[arael::model]
+#[arael(root)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct PoseProblem {
+    pub views: refs::Vec<PoseView<f64>>,
+    /// Squared loss scale, Ceres' `b = a * a`.
+    pub k2: f64,
 }

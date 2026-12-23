@@ -277,6 +277,12 @@ void BindAbsolutePoseEstimator(py::module& m) {
   py::classh<AbsolutePoseRefinementOptions> PyRefinementOptions(
       m, "AbsolutePoseRefinementOptions");
   PyRefinementOptions.def(py::init<>())
+      .def_readwrite("backend",
+                     &AbsolutePoseRefinementOptions::backend,
+                     "The solver of refine_absolute_pose: arael for ARAEL, "
+                     "Ceres for any other value. A refinement with a position "
+                     "prior or with a covariance is solved with Ceres, and so "
+                     "is every refine_generalized_absolute_pose.")
       .def_readwrite("gradient_tolerance",
                      &AbsolutePoseRefinementOptions::gradient_tolerance)
       .def_readwrite("max_num_iterations",

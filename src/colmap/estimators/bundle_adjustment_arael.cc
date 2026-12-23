@@ -95,9 +95,19 @@ const std::vector<CameraModelId>& SupportedModels() {
   return models;
 }
 
-// The camera entity's `check`, the test of whether its model projects a
-// point, by the `model` index.
-uint32_t ProjectionCheck(const uint32_t model) {
+std::string SupportedCameraModels() {
+  std::string names;
+  for (const CameraModelId model_id : SupportedModels()) {
+    names += (names.empty() ? "" : ", ") + CameraModelIdToName(model_id);
+  }
+  return names;
+}
+
+}  // namespace
+
+namespace internal {
+
+uint32_t AraelProjectionCheck(const uint32_t model) {
   switch (SupportedModels()[model]) {
     case SimpleDivisionCameraModel::model_id:
     case DivisionCameraModel::model_id:
@@ -111,25 +121,20 @@ uint32_t ProjectionCheck(const uint32_t model) {
   }
 }
 
-std::string SupportedCameraModels() {
-  std::string names;
-  for (const CameraModelId model_id : SupportedModels()) {
-    names += (names.empty() ? "" : ", ") + CameraModelIdToName(model_id);
-  }
-  return names;
-}
-
-// The camera's `model` index; throws for a model the backend lacks.
 uint32_t CheckSupportedCameraModel(const Camera& camera) {
   const std::vector<CameraModelId>& models = SupportedModels();
   const auto it = std::find(models.begin(), models.end(), camera.model_id);
   if (it == models.end()) {
-    LOG(FATAL_THROW) << "arael BA backend supports the camera models "
+    LOG(FATAL_THROW) << "arael backend supports the camera models "
                      << SupportedCameraModels() << "; camera "
                      << camera.camera_id << " is " << camera.ModelName();
   }
   return static_cast<uint32_t>(it - models.begin());
 }
+
+}  // namespace internal
+
+namespace {
 
 // Three fixed points pin the gauge when they span three dimensions.
 struct FixedGaugeWithThreePoints {
@@ -153,85 +158,10 @@ struct FixedGaugeWithThreePoints {
 template <typename Cam>
 using Extras = internal::AraelExtras<Cam>;
 
-// Which intrinsics of a camera handle are optimized, by COLMAP's
-// refinement groups (focal length, principal point, extra parameters).
-// `fy` of a model with one focal length, the extra parameters past the
-// model's own and the metadata parameters stay constant, as do the
-// focal lengths and principal point of a model without them.
-template <typename Cam>
-void SetIntrinsicsOptimize(Cam cam,
-                           const Camera& camera,
-                           const bool focal,
-                           const bool pp,
-                           const bool extra) {
-  const size_t num_focal = camera.FocalLengthIdxs().size();
-  cam.set_fx_optimize(focal && num_focal > 0);
-  cam.set_fy_optimize(focal && num_focal == 2);
-  cam.set_pp_optimize(pp && !camera.PrincipalPointIdxs().empty());
-  const size_t num_extra = camera.ExtraParamsIdxs().size();
-  for (size_t i = 0; i < Extras<Cam>::kNum; ++i) {
-    (cam.*Extras<Cam>::kSetOptimize[i])(extra && i < num_extra);
-  }
-}
-
-// A COLMAP camera's model and intrinsics into a camera handle, every
-// intrinsic constant. A model with one focal length has it in `fx`
-// and, unused, in `fy`. The extra parameters, then the metadata
-// parameters (EQUIRECTANGULAR's image width and height), fill `e0`
-// onwards. A model without a focal length or principal point leaves
-// them at 1 and 0, unused.
-template <typename Cam>
-void SetIntrinsics(Cam cam, const Camera& camera) {
-  using Scalar = typename Extras<Cam>::Scalar;
-  const std::vector<double>& p = camera.params;
-  const span<const size_t> focal = camera.FocalLengthIdxs();
-  const span<const size_t> pp = camera.PrincipalPointIdxs();
-  const span<const size_t> extra = camera.ExtraParamsIdxs();
-  const span<const size_t> metadata = camera.MetaDataParamsIdxs();
-  THROW_CHECK_LE(extra.size() + metadata.size(), Extras<Cam>::kNum);
-  const uint32_t model = CheckSupportedCameraModel(camera);
-  cam.set_model(model);
-  cam.set_check(ProjectionCheck(model));
-  cam.set_fx(static_cast<Scalar>(focal.empty() ? 1.0 : p[focal[0]]));
-  cam.set_fy(
-      static_cast<Scalar>(focal.empty() ? 1.0 : p[focal[focal.size() - 1]]));
-  if (pp.empty()) {
-    cam.set_pp({Scalar(0), Scalar(0)});
-  } else {
-    cam.set_pp({static_cast<Scalar>(p[pp[0]]), static_cast<Scalar>(p[pp[1]])});
-  }
-  for (size_t i = 0; i < extra.size(); ++i) {
-    (cam.*Extras<Cam>::kSet[i])(static_cast<Scalar>(p[extra[i]]));
-  }
-  for (size_t i = 0; i < metadata.size(); ++i) {
-    (cam.*
-     Extras<Cam>::kSet[extra.size() + i])(static_cast<Scalar>(p[metadata[i]]));
-  }
-  SetIntrinsicsOptimize(cam, camera, false, false, false);
-}
-
-// The camera handle's intrinsics into the COLMAP camera's parameters;
-// the metadata parameters are never optimized and stay as they are.
-template <typename Cam>
-void GetIntrinsics(Cam cam, Camera& camera) {
-  std::vector<double>& p = camera.params;
-  const span<const size_t> focal = camera.FocalLengthIdxs();
-  const span<const size_t> pp = camera.PrincipalPointIdxs();
-  const span<const size_t> extra = camera.ExtraParamsIdxs();
-  if (!focal.empty()) {
-    p[focal[0]] = cam.fx();
-  }
-  if (focal.size() == 2) {
-    p[focal[1]] = cam.fy();
-  }
-  if (!pp.empty()) {
-    p[pp[0]] = cam.pp().x;
-    p[pp[1]] = cam.pp().y;
-  }
-  for (size_t i = 0; i < extra.size(); ++i) {
-    p[extra[i]] = (cam.*Extras<Cam>::kGet[i])();
-  }
-}
+using internal::CheckSupportedCameraModel;
+using internal::GetIntrinsics;
+using internal::SetIntrinsics;
+using internal::SetIntrinsicsOptimize;
 
 // Optimized intrinsics of a camera handle.
 template <typename Cam>

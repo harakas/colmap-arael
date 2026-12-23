@@ -325,6 +325,7 @@ bool IncrementalMapper::RegisterNextImage(const Options& options,
   abs_pose_options.max_focal_length_ratio = options.max_focal_length_ratio;
 
   AbsolutePoseRefinementOptions abs_pose_refinement_options;
+  abs_pose_refinement_options.backend = options.abs_pose_backend;
   if (options.constant_cameras.count(image.CameraId()) > 0) {
     abs_pose_options.estimate_focal_length = false;
     abs_pose_refinement_options.refine_focal_length = false;

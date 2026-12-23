@@ -25,10 +25,11 @@ void BindMotionAveraging(py::module& m);
 
 void BindEstimators(py::module& m) {
   BindCeres(m);
+  // The pose refinement options have a BundleAdjustmentBackend.
+  BindBundleAdjuster(m);
   BindAbsolutePoseEstimator(m);
   BindAffineTransformEstimator(m);
   BindAlignmentEstimator(m);
-  BindBundleAdjuster(m);
   BindCostFunctions(m);
   BindCovarianceEstimator(m);
   BindEssentialMatrixEstimator(m);

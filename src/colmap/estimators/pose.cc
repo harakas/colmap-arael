@@ -10,6 +10,9 @@
 #include "colmap/estimators/cost_functions/utils.h"
 #include "colmap/estimators/solvers/absolute_pose.h"
 #include "colmap/estimators/solvers/essential_matrix.h"
+#ifdef ARAEL_ENABLED
+#include "colmap/estimators/pose_arael.h"
+#endif
 #include "colmap/geometry/essential_matrix.h"
 #include "colmap/optim/loransac.h"
 #include "colmap/util/logging.h"
@@ -142,6 +145,21 @@ bool RefineAbsolutePose(const AbsolutePoseRefinementOptions& options,
   THROW_CHECK_EQ(inlier_mask.size(), points2D.size());
   THROW_CHECK_EQ(points2D.size(), points3D.size());
   options.Check();
+
+  if (options.backend == BundleAdjustmentBackend::ARAEL) {
+#ifdef ARAEL_ENABLED
+    if (!options.use_position_prior && cam_from_world_cov == nullptr) {
+      return RefineAbsolutePoseArael(
+          options, inlier_mask, points2D, points3D, cam_from_world, camera);
+    }
+    LOG_FIRST_N(INFO, 1) << "Pose refinement with a position prior or a "
+                            "covariance is solved with Ceres.";
+#else
+    LOG(FATAL_THROW) << "The arael backend needs a COLMAP built with "
+                        "ARAEL_ENABLED; rebuild with -DARAEL_ENABLED=ON to "
+                        "use it";
+#endif
+  }
 
   const auto loss_function =
       std::make_unique<ceres::CauchyLoss>(options.loss_function_scale);

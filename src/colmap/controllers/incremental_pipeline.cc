@@ -180,9 +180,9 @@ IncrementalMapper::Options IncrementalPipelineOptions::Mapper() const {
   options.constant_rigs = constant_rigs;
   options.constant_cameras = constant_cameras;
   options.random_seed = random_seed;
-  // The structure-less registration's pose refinement is a bundle
-  // adjustment: it solves through the local one's backend and joins its
-  // record.
+  // The pose refinement of a registration uses the local bundle adjustment's
+  // backend. The structure-less registration's is a bundle adjustment: it
+  // also takes that one's arael options and joins its record.
   options.abs_pose_backend = ba_local_backend;
   options.abs_pose_arael = ba_arael;
   if (ba_arael && !AraelLocalSolvesOnGpu()) {
