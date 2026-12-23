@@ -1106,12 +1106,16 @@ IncrementalMapper::AdjustLocalBundle(
   // there are no outlier points in the model. This results in duplicate work as
   // many of the provided 3D points may also be contained in the adjusted
   // images, but the filtering is not a bottleneck at this point.
-  report.num_filtered_observations = obs_manager_->FilterPoints3DInImages(
-      options.filter_max_reproj_error, options.filter_min_tri_angle, image_ids);
+  report.num_filtered_observations =
+      obs_manager_->FilterPoints3DInImages(options.filter_max_reproj_error,
+                                           options.filter_min_tri_angle,
+                                           image_ids,
+                                           options.num_threads);
   report.num_filtered_observations +=
       obs_manager_->FilterPoints3D(options.filter_max_reproj_error,
                                    options.filter_min_tri_angle,
-                                   point3D_ids);
+                                   point3D_ids,
+                                   options.num_threads);
 
   return report;
 }
@@ -1350,8 +1354,10 @@ size_t IncrementalMapper::FilterFrames(const Options& options) {
 size_t IncrementalMapper::FilterPoints(const Options& options) {
   THROW_CHECK_NOTNULL(obs_manager_);
   THROW_CHECK(options.Check());
-  const size_t num_filtered_observations = obs_manager_->FilterAllPoints3D(
-      options.filter_max_reproj_error, options.filter_min_tri_angle);
+  const size_t num_filtered_observations =
+      obs_manager_->FilterAllPoints3D(options.filter_max_reproj_error,
+                                      options.filter_min_tri_angle,
+                                      options.num_threads);
   VLOG(1) << "=> Filtered observations: " << num_filtered_observations;
   return num_filtered_observations;
 }

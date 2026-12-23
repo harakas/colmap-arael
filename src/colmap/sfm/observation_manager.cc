@@ -9,11 +9,56 @@
 #include "colmap/scene/projection.h"
 #include "colmap/util/hash_containers.h"
 #include "colmap/util/logging.h"
+#include "colmap/util/threading.h"
 
+#include <algorithm>
 #include <cassert>
 #include <limits>
 
 namespace colmap {
+namespace {
+
+// Call the function for each 3D point using multiple threads. The points are
+// split into chunks and the function collects the output for its point in the
+// result of the chunk. Returns the results in the order of the points.
+template <typename Result, typename Func>
+std::vector<Result> ProcessPoints3DInChunks(
+    const FlatHashSet<point3D_t>& point3D_ids,
+    const int num_threads,
+    const Func& func) {
+  constexpr size_t kChunkSize = 4096;
+  const std::vector<point3D_t> ordered_point3D_ids(point3D_ids.begin(),
+                                                   point3D_ids.end());
+  const size_t num_chunks =
+      (ordered_point3D_ids.size() + kChunkSize - 1) / kChunkSize;
+  std::vector<Result> results(num_chunks);
+
+  const auto process_chunk = [&](const size_t chunk_idx) {
+    const size_t end =
+        std::min((chunk_idx + 1) * kChunkSize, ordered_point3D_ids.size());
+    for (size_t i = chunk_idx * kChunkSize; i < end; ++i) {
+      func(ordered_point3D_ids[i], results[chunk_idx]);
+    }
+  };
+
+  const size_t num_effective_threads =
+      std::min<size_t>(GetEffectiveNumThreads(num_threads), num_chunks);
+  if (num_effective_threads <= 1) {
+    for (size_t chunk_idx = 0; chunk_idx < num_chunks; ++chunk_idx) {
+      process_chunk(chunk_idx);
+    }
+    return results;
+  }
+
+  ThreadPool thread_pool(num_effective_threads);
+  for (size_t chunk_idx = 0; chunk_idx < num_chunks; ++chunk_idx) {
+    thread_pool.AddTask(process_chunk, chunk_idx);
+  }
+  thread_pool.Wait();
+  return results;
+}
+
+}  // namespace
 
 bool MergeAndFilterReconstructions(const double max_reproj_error,
                                    const Reconstruction& src_reconstruction,
@@ -322,19 +367,24 @@ point3D_t ObservationManager::MergePoints3D(const point3D_t point3D_id1,
 size_t ObservationManager::FilterPoints3D(
     const double max_reproj_error,
     const double min_tri_angle,
-    const FlatHashSet<point3D_t>& point3D_ids) {
+    const FlatHashSet<point3D_t>& point3D_ids,
+    const int num_threads) {
+  // Important: First filter observations and points with large reprojection
+  // error, so that observations with large reprojection error do not make
+  // a point stable through a large triangulation angle.
   size_t num_filtered_observations = 0;
-  num_filtered_observations +=
-      FilterPoints3DWithLargeReprojectionError(max_reproj_error, point3D_ids);
-  num_filtered_observations +=
-      FilterPoints3DWithSmallTriangulationAngle(min_tri_angle, point3D_ids);
+  num_filtered_observations += FilterPoints3DWithLargeReprojectionError(
+      max_reproj_error, point3D_ids, ReprojectionErrorType::PIXEL, num_threads);
+  num_filtered_observations += FilterPoints3DWithSmallTriangulationAngle(
+      min_tri_angle, point3D_ids, num_threads);
   return num_filtered_observations;
 }
 
 size_t ObservationManager::FilterPoints3DInImages(
     const double max_reproj_error,
     const double min_tri_angle,
-    const FlatHashSet<image_t>& image_ids) {
+    const FlatHashSet<image_t>& image_ids,
+    const int num_threads) {
   FlatHashSet<point3D_t> point3D_ids;
   for (const image_t image_id : image_ids) {
     const Image& image = reconstruction_.Image(image_id);
@@ -344,21 +394,17 @@ size_t ObservationManager::FilterPoints3DInImages(
       }
     }
   }
-  return FilterPoints3D(max_reproj_error, min_tri_angle, point3D_ids);
+  return FilterPoints3D(
+      max_reproj_error, min_tri_angle, point3D_ids, num_threads);
 }
 
 size_t ObservationManager::FilterAllPoints3D(const double max_reproj_error,
-                                             const double min_tri_angle) {
-  // Important: First filter observations and points with large reprojection
-  // error, so that observations with large reprojection error do not make
-  // a point stable through a large triangulation angle.
-  const FlatHashSet<point3D_t> point3D_ids = reconstruction_.Point3DIds();
-  size_t num_filtered_observations = 0;
-  num_filtered_observations +=
-      FilterPoints3DWithLargeReprojectionError(max_reproj_error, point3D_ids);
-  num_filtered_observations +=
-      FilterPoints3DWithSmallTriangulationAngle(min_tri_angle, point3D_ids);
-  return num_filtered_observations;
+                                             const double min_tri_angle,
+                                             const int num_threads) {
+  return FilterPoints3D(max_reproj_error,
+                        min_tri_angle,
+                        reconstruction_.Point3DIds(),
+                        num_threads);
 }
 
 size_t ObservationManager::FilterPoints3DWithShortTracks(
@@ -404,39 +450,43 @@ size_t ObservationManager::FilterObservationsWithNegativeDepth() {
 std::vector<point3D_t>
 ObservationManager::FindPoints3DWithSmallTriangulationAngle(
     const double min_tri_angle,
-    const FlatHashSet<point3D_t>& point3D_ids) const {
+    const FlatHashSet<point3D_t>& point3D_ids,
+    const int num_threads) const {
   // Minimum triangulation angle in radians.
   const double min_tri_angle_rad = DegToRad(min_tri_angle);
 
-  // Cache for image projection centers.
-  FlatHashMap<image_t, Eigen::Vector3d> proj_centers;
+  struct ChunkResult {
+    // Cache for image projection centers.
+    FlatHashMap<image_t, Eigen::Vector3d> proj_centers;
+    std::vector<point3D_t> point3D_ids;
+  };
+  const auto chunk_results = ProcessPoints3DInChunks<ChunkResult>(
+      point3D_ids,
+      num_threads,
+      [&](const point3D_t point3D_id, ChunkResult& result) {
+        if (reconstruction_.ExistsPoint3D(point3D_id) &&
+            !HasPoint3DSufficientTriangulationAngle(
+                point3D_id, min_tri_angle_rad, result.proj_centers)) {
+          result.point3D_ids.push_back(point3D_id);
+        }
+      });
+
   std::vector<point3D_t> small_angle_point3D_ids;
-
-  for (const point3D_t point3D_id : point3D_ids) {
-    if (!reconstruction_.ExistsPoint3D(point3D_id)) {
-      continue;
-    }
-    if (!HasPoint3DSufficientTriangulationAngle(
-            point3D_id, min_tri_angle_rad, proj_centers)) {
-      small_angle_point3D_ids.push_back(point3D_id);
-    }
+  for (const ChunkResult& result : chunk_results) {
+    small_angle_point3D_ids.insert(small_angle_point3D_ids.end(),
+                                   result.point3D_ids.begin(),
+                                   result.point3D_ids.end());
   }
-
   return small_angle_point3D_ids;
 }
 
 size_t ObservationManager::FilterPoints3DWithSmallTriangulationAngle(
-    const double min_tri_angle, const FlatHashSet<point3D_t>& point3D_ids) {
-  const double min_tri_angle_rad = DegToRad(min_tri_angle);
-  FlatHashMap<image_t, Eigen::Vector3d> proj_centers;
-
+    const double min_tri_angle,
+    const FlatHashSet<point3D_t>& point3D_ids,
+    const int num_threads) {
   size_t num_filtered_observations = 0;
-  for (const point3D_t point3D_id : point3D_ids) {
-    if (!reconstruction_.ExistsPoint3D(point3D_id) ||
-        HasPoint3DSufficientTriangulationAngle(
-            point3D_id, min_tri_angle_rad, proj_centers)) {
-      continue;
-    }
+  for (const point3D_t point3D_id : FindPoints3DWithSmallTriangulationAngle(
+           min_tri_angle, point3D_ids, num_threads)) {
     num_filtered_observations +=
         reconstruction_.Point3D(point3D_id).track.Length();
     DeletePoint3D(point3D_id);
@@ -482,20 +532,26 @@ bool ObservationManager::HasPoint3DSufficientTriangulationAngle(
 size_t ObservationManager::FilterPoints3DWithLargeReprojectionError(
     const double max_error,
     const FlatHashSet<point3D_t>& point3D_ids,
-    const ReprojectionErrorType error_type) {
-  size_t num_filtered_observations = 0;
+    const ReprojectionErrorType error_type,
+    const int num_threads) {
+  struct FilteredPoint3D {
+    point3D_t point3D_id;
+    std::vector<TrackElement> track_els_to_delete;
+  };
+  using ChunkResult = std::vector<FilteredPoint3D>;
 
-  for (const auto point3D_id : point3D_ids) {
+  // Only depends on and modifies the given 3D point.
+  const auto test_point3D = [&](const point3D_t point3D_id,
+                                ChunkResult& filtered_points3D) {
     if (!reconstruction_.ExistsPoint3D(point3D_id)) {
-      continue;
+      return;
     }
 
     struct Point3D& point3D = reconstruction_.Point3D(point3D_id);
 
     if (point3D.track.Length() < 2) {
-      num_filtered_observations += point3D.track.Length();
-      DeletePoint3D(point3D_id);
-      continue;
+      filtered_points3D.push_back({point3D_id, point3D.track.Elements()});
+      return;
     }
 
     double error_sum = 0.0;
@@ -555,15 +611,31 @@ size_t ObservationManager::FilterPoints3DWithLargeReprojectionError(
       }
     }
 
-    if (track_els_to_delete.size() >= point3D.track.Length() - 1) {
-      num_filtered_observations += point3D.track.Length();
-      DeletePoint3D(point3D_id);
-    } else {
-      num_filtered_observations += track_els_to_delete.size();
-      for (const auto& track_el : track_els_to_delete) {
-        DeleteObservation(track_el.image_id, track_el.point2D_idx);
+    if (track_els_to_delete.size() < point3D.track.Length() - 1) {
+      point3D.error =
+          error_sum / (point3D.track.Length() - track_els_to_delete.size());
+    }
+    if (!track_els_to_delete.empty()) {
+      filtered_points3D.push_back({point3D_id, std::move(track_els_to_delete)});
+    }
+  };
+
+  size_t num_filtered_observations = 0;
+  for (const ChunkResult& filtered_points3D :
+       ProcessPoints3DInChunks<ChunkResult>(
+           point3D_ids, num_threads, test_point3D)) {
+    for (const auto& [point3D_id, track_els_to_delete] : filtered_points3D) {
+      const size_t track_length =
+          reconstruction_.Point3D(point3D_id).track.Length();
+      if (track_els_to_delete.size() + 1 >= track_length) {
+        num_filtered_observations += track_length;
+        DeletePoint3D(point3D_id);
+      } else {
+        num_filtered_observations += track_els_to_delete.size();
+        for (const auto& track_el : track_els_to_delete) {
+          DeleteObservation(track_el.image_id, track_el.point2D_idx);
+        }
       }
-      point3D.error = error_sum / point3D.track.Length();
     }
   }
 

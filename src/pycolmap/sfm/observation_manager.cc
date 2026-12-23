@@ -74,6 +74,7 @@ void BindObservationManager(py::module& m) {
            "max_reproj_error"_a,
            "min_tri_angle"_a,
            "point3D_ids"_a,
+           "num_threads"_a = 1,
            "Filter 3D points with large reprojection error, negative depth, or"
            "insufficient triangulation angle. Return the number of filtered "
            "observations.")
@@ -82,6 +83,7 @@ void BindObservationManager(py::module& m) {
            "max_reproj_error"_a,
            "min_tri_angle"_a,
            "image_ids"_a,
+           "num_threads"_a = 1,
            "Filter 3D points with large reprojection error, negative depth, or"
            "insufficient triangulation angle. Return the number of filtered "
            "observations.")
@@ -89,6 +91,7 @@ void BindObservationManager(py::module& m) {
            &ObservationManager::FilterAllPoints3D,
            "max_reproj_error"_a,
            "min_tri_angle"_a,
+           "num_threads"_a = 1,
            "Filter 3D points with large reprojection error, negative depth, or"
            "insufficient triangulation angle. Return the number of filtered "
            "observations.")
@@ -105,6 +108,7 @@ void BindObservationManager(py::module& m) {
            &ObservationManager::FindPoints3DWithSmallTriangulationAngle,
            "min_tri_angle"_a,
            "point3D_ids"_a,
+           "num_threads"_a = 1,
            "Find points with insufficient triangulation angle in degrees over "
            "the explicit point-ID domain without modifying the reconstruction.")
       .def("filter_points3D_with_large_reprojection_error",
@@ -112,6 +116,7 @@ void BindObservationManager(py::module& m) {
            "max_error"_a,
            "point3D_ids"_a,
            "error_type"_a = ReprojectionErrorType::PIXEL,
+           "num_threads"_a = 1,
            "Filter observations with large reprojection error. For PIXEL and "
            "NORMALIZED, max_error is the reprojection error; for ANGULAR, it "
            "is the angular error in degrees. Return the number of filtered "
@@ -120,6 +125,7 @@ void BindObservationManager(py::module& m) {
            &ObservationManager::FilterPoints3DWithSmallTriangulationAngle,
            "min_tri_angle"_a,
            "point3D_ids"_a,
+           "num_threads"_a = 1,
            "Filter 3D points with insufficient triangulation angle in degrees. "
            "Return the number of filtered observations.")
       .def("filter_frames",
