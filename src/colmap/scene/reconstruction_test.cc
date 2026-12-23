@@ -1674,5 +1674,56 @@ TEST(Reconstruction, HasMetricScaleLifecycle) {
   EXPECT_FALSE(reconstruction.HasMetricScale());
 }
 
+TEST(Reconstruction, ExtractColorsForImage) {
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions options;
+  options.num_rigs = 1;
+  options.num_cameras_per_rig = 1;
+  options.num_frames_per_rig = 2;
+  options.num_points3D = 10;
+  options.num_points2D_without_point3D = 2;
+  SynthesizeDataset(options, &reconstruction);
+  for (const auto& point3D_id : reconstruction.Point3DIds()) {
+    reconstruction.Point3D(point3D_id).color = Eigen::Vector3ub::Zero();
+  }
+
+  const auto image_path = CreateTestDir() / "images";
+  CreateDirIfNotExists(image_path);
+  const BitmapColor<uint8_t> kColor(20, 40, 220);
+  WriteSolidColorImages(reconstruction, image_path, kColor);
+
+  // One point has a color already, which stays.
+  const image_t image_id = *reconstruction.RegImageIds().begin();
+  const class Image& image = reconstruction.Image(image_id);
+  std::vector<point3D_t> point3D_ids;
+  for (const Point2D& point2D : image.Points2D()) {
+    if (point2D.HasPoint3D()) {
+      point3D_ids.push_back(point2D.point3D_id);
+    }
+  }
+  ASSERT_GE(point3D_ids.size(), 2);
+  const Eigen::Vector3ub kOtherColor(1, 2, 3);
+  reconstruction.Point3D(point3D_ids[0]).color = kOtherColor;
+
+  Reconstruction from_bitmap = reconstruction;
+  ASSERT_TRUE(reconstruction.ExtractColorsForImage(image_id, image_path));
+  EXPECT_EQ(reconstruction.Point3D(point3D_ids[0]).color, kOtherColor);
+  for (size_t i = 1; i < point3D_ids.size(); ++i) {
+    EXPECT_EQ(reconstruction.Point3D(point3D_ids[i]).color,
+              Eigen::Vector3ub(kColor.r, kColor.g, kColor.b));
+  }
+
+  Bitmap bitmap;
+  ASSERT_TRUE(bitmap.Read(image_path / image.Name(), /*as_rgb=*/true));
+  from_bitmap.ExtractColorsForImage(image_id, bitmap);
+  for (const auto& point3D_id : reconstruction.Point3DIds()) {
+    EXPECT_EQ(from_bitmap.Point3D(point3D_id).color,
+              reconstruction.Point3D(point3D_id).color);
+  }
+
+  EXPECT_FALSE(
+      reconstruction.ExtractColorsForImage(image_id, image_path / "missing"));
+}
+
 }  // namespace
 }  // namespace colmap

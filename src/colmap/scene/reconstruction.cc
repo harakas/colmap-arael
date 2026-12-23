@@ -1088,14 +1088,17 @@ void Reconstruction::ImportPLY(const std::vector<PlyPoint>& ply_points) {
 
 bool Reconstruction::ExtractColorsForImage(const image_t image_id,
                                            const std::filesystem::path& path) {
-  const class Image& image = Image(image_id);
-
   Bitmap bitmap;
-  if (!bitmap.Read(path / image.Name(),
-                   /*as_rgb=*/true)) {
+  if (!bitmap.Read(path / Image(image_id).Name(), /*as_rgb=*/true)) {
     return false;
   }
+  ExtractColorsForImage(image_id, bitmap);
+  return true;
+}
 
+void Reconstruction::ExtractColorsForImage(const image_t image_id,
+                                           const Bitmap& bitmap) {
+  const class Image& image = Image(image_id);
   const Eigen::Vector3ub kBlackColor(0, 0, 0);
   for (const Point2D& point2D : image.Points2D()) {
     if (point2D.HasPoint3D()) {
@@ -1110,8 +1113,6 @@ bool Reconstruction::ExtractColorsForImage(const image_t image_id,
       }
     }
   }
-
-  return true;
 }
 
 void Reconstruction::ExtractColorsForAllImages(

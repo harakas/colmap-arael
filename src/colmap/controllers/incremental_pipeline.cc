@@ -7,9 +7,13 @@
 #include "colmap/estimators/bundle_adjustment_caspar.h"
 #include "colmap/estimators/bundle_adjustment_ceres.h"
 #include "colmap/scene/database.h"
+#include "colmap/sensor/bitmap.h"
 #include "colmap/util/file.h"
 #include "colmap/util/hash_containers.h"
+#include "colmap/util/threading.h"
 #include "colmap/util/timer.h"
+
+#include <future>
 
 namespace colmap {
 namespace {
@@ -110,14 +114,55 @@ void IterativeGlobalRefinement(const IncrementalPipelineOptions& options,
   }
 }
 
+// Bitmaps of images. The bitmap of an image that could not be read is empty.
+using ImageBitmaps = std::vector<std::pair<image_t, Bitmap>>;
+
+// Start reading the images of a frame in the background, one after the other
+// on one thread. With a single thread, they are read when the result is taken.
+std::future<ImageBitmaps> ReadFrameBitmaps(
+    const std::filesystem::path& image_path,
+    const Frame& frame,
+    const Reconstruction& reconstruction,
+    const int num_threads) {
+  std::vector<std::pair<image_t, std::filesystem::path>> paths;
+  for (const data_t& data_id : frame.ImageIds()) {
+    paths.emplace_back(data_id.id,
+                       image_path / reconstruction.Image(data_id.id).Name());
+  }
+  return std::async(GetEffectiveNumThreads(num_threads) > 1
+                        ? std::launch::async
+                        : std::launch::deferred,
+                    [paths = std::move(paths)]() {
+                      ImageBitmaps bitmaps;
+                      bitmaps.reserve(paths.size());
+                      for (const auto& [image_id, path] : paths) {
+                        bitmaps.emplace_back(image_id, Bitmap());
+                        bitmaps.back().second.Read(path, /*as_rgb=*/true);
+                      }
+                      return bitmaps;
+                    });
+}
+
 void ExtractColors(const std::filesystem::path& image_path,
                    const image_t image_id,
+                   const Bitmap& bitmap,
                    Reconstruction& reconstruction) {
-  if (!reconstruction.ExtractColorsForImage(image_id, image_path)) {
+  if (bitmap.IsEmpty()) {
     LOG(WARNING) << "Could not read image "
                  << reconstruction.Image(image_id).Name() << " at path "
                  << image_path << ".";
+    return;
   }
+  reconstruction.ExtractColorsForImage(image_id, bitmap);
+}
+
+void ExtractColors(const std::filesystem::path& image_path,
+                   const image_t image_id,
+                   Reconstruction& reconstruction) {
+  Bitmap bitmap;
+  bitmap.Read(image_path / reconstruction.Image(image_id).Name(),
+              /*as_rgb=*/true);
+  ExtractColors(image_path, image_id, bitmap, reconstruction);
 }
 
 void WriteSnapshot(const Reconstruction& reconstruction,
@@ -757,6 +802,14 @@ IncrementalPipeline::Status IncrementalPipeline::ReconstructSubModel(
 
     if (reg_next_success) {
       const Image& image = reconstruction->Image(next_image_id);
+      // Read the images while the mapper triangulates and refines.
+      std::future<ImageBitmaps> bitmaps;
+      if (options_->extract_colors) {
+        bitmaps = ReadFrameBitmaps(options_->image_path,
+                                   *image.FramePtr(),
+                                   *reconstruction,
+                                   options_->num_threads);
+      }
       for (const data_t& data_id : image.FramePtr()->ImageIds()) {
         mapper.TriangulateImage(options_->Triangulation(), data_id.id);
       }
@@ -786,8 +839,9 @@ IncrementalPipeline::Status IncrementalPipeline::ReconstructSubModel(
       }
 
       if (options_->extract_colors) {
-        for (const data_t& data_id : image.FramePtr()->ImageIds()) {
-          ExtractColors(options_->image_path, data_id.id, *reconstruction);
+        for (const auto& [image_id, bitmap] : bitmaps.get()) {
+          ExtractColors(
+              options_->image_path, image_id, bitmap, *reconstruction);
         }
       }
 

@@ -10,6 +10,8 @@
 #include "colmap/scene/database_sqlite.h"
 #include "colmap/scene/reconstruction_matchers.h"
 #include "colmap/scene/synthetic.h"
+#include "colmap/sensor/bitmap.h"
+#include "colmap/util/file.h"
 #include "colmap/util/logging.h"
 #include "colmap/util/testing.h"
 
@@ -44,6 +46,70 @@ TEST(IncrementalPipeline, WithoutNoise) {
               ReconstructionNear(*reconstruction_manager->Get(0),
                                  /*max_rotation_error_deg=*/1e-2,
                                  /*max_proj_center_error=*/1e-4));
+}
+
+// The images of the initial pair's frames have no files, so that the images
+// registered after them color every 3D point.
+TEST(IncrementalPipeline, ExtractColors) {
+  const auto test_dir = CreateTestDir();
+  auto database = Database::Open(test_dir / "database.db");
+  Reconstruction gt_reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 1;
+  synthetic_dataset_options.num_cameras_per_rig = 2;
+  synthetic_dataset_options.num_frames_per_rig = 6;
+  synthetic_dataset_options.num_points3D = 50;
+  SynthesizeDataset(
+      synthetic_dataset_options, &gt_reconstruction, database.get());
+
+  const auto image_path = test_dir / "images";
+  std::vector<image_t> init_image_ids;
+  std::map<image_t, Eigen::Vector3ub> image_colors;
+  for (const frame_t frame_id : gt_reconstruction.RegFrameIds()) {
+    const Frame& frame = gt_reconstruction.Frame(frame_id);
+    if (init_image_ids.size() < 2) {
+      init_image_ids.push_back((*frame.ImageIds().begin()).id);
+      continue;
+    }
+    for (const data_t& data_id : frame.ImageIds()) {
+      const Image& image = gt_reconstruction.Image(data_id.id);
+      const Camera& camera = *image.CameraPtr();
+      const BitmapColor<uint8_t> color(10 * (image_colors.size() + 1), 7, 9);
+      Bitmap bitmap(camera.width, camera.height, /*as_rgb=*/true);
+      bitmap.Fill(color);
+      const auto path = image_path / image.Name();
+      CreateDirIfNotExists(path.parent_path(), /*recursive=*/true);
+      ASSERT_TRUE(bitmap.Write(path));
+      image_colors.emplace(data_id.id,
+                           Eigen::Vector3ub(color.r, color.g, color.b));
+    }
+  }
+
+  // With a single thread the images are not read in the background.
+  for (const int num_threads : {1, 4}) {
+    SCOPED_TRACE(num_threads);
+    auto options = std::make_shared<IncrementalPipelineOptions>();
+    options->image_path = image_path;
+    options->num_threads = num_threads;
+    options->init_image_id1 = init_image_ids[0];
+    options->init_image_id2 = init_image_ids[1];
+    auto reconstruction_manager = std::make_shared<ReconstructionManager>();
+    IncrementalPipeline mapper(options, database, reconstruction_manager);
+    mapper.Run();
+
+    ASSERT_EQ(reconstruction_manager->Size(), 1);
+    const Reconstruction& reconstruction = *reconstruction_manager->Get(0);
+    EXPECT_EQ(reconstruction.NumRegImages(), gt_reconstruction.NumRegImages());
+    EXPECT_GT(reconstruction.NumPoints3D(), 0);
+    for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
+      bool from_track = false;
+      for (const TrackElement& track_el : point3D.track.Elements()) {
+        const auto it = image_colors.find(track_el.image_id);
+        from_track |= it != image_colors.end() && it->second == point3D.color;
+      }
+      EXPECT_TRUE(from_track) << point3D.color.cast<int>().transpose();
+    }
+  }
 }
 
 TEST(IncrementalPipeline, WithoutNoiseSphericalCameras) {
