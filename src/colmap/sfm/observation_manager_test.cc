@@ -426,7 +426,7 @@ TEST(ObservationManager, NumVisiblePoints3D) {
   image.SetImageId(kImageId1);
   image.SetCameraId(kCameraId);
   image.SetFrameId(frame.FrameId());
-  image.SetPoints2D(std::vector<Eigen::Vector2d>(10));
+  image.SetPoints2D(std::vector<Eigen::Vector2d>(10, Eigen::Vector2d::Zero()));
   reconstruction.AddImage(image);
   image.SetImageId(kImageId2);
   reconstruction.AddImage(image);
