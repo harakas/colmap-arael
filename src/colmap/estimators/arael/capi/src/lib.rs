@@ -1693,6 +1693,12 @@ pub extern "C" fn ba_problem_gpu_flush() {
     arael::simple_lm::GpuDevice::flush();
 }
 
+/// The solver ABI revision and model ID. Returns a static C string.
+#[no_mangle]
+pub extern "C" fn ba_problem_arael_abi() -> *const c_char {
+    c"1:52e476d7258d553ac5bddffb6ba33735".as_ptr()
+}
+
 /// The arael version the shim was built with; `pre` points at a static
 /// C string.
 #[no_mangle]
@@ -10292,6 +10298,12 @@ pub extern "C" fn ba_problem_f32_gpu_flush() {
     arael::simple_lm::GpuDevice::flush();
 }
 
+/// The solver ABI revision and model ID. Returns a static C string.
+#[no_mangle]
+pub extern "C" fn ba_problem_f32_arael_abi() -> *const c_char {
+    c"1:5bf604ae08a1e30efe9342689859aa6f".as_ptr()
+}
+
 /// The arael version the shim was built with; `pre` points at a static
 /// C string.
 #[no_mangle]
@@ -18876,6 +18888,12 @@ pub extern "C" fn pose_problem_pool_shutdown() {
 #[no_mangle]
 pub extern "C" fn pose_problem_gpu_flush() {
     arael::simple_lm::GpuDevice::flush();
+}
+
+/// The solver ABI revision and model ID. Returns a static C string.
+#[no_mangle]
+pub extern "C" fn pose_problem_arael_abi() -> *const c_char {
+    c"1:967c0b87123843bb487702029bef8a3e".as_ptr()
 }
 
 /// The arael version the shim was built with; `pre` points at a static

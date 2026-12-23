@@ -53,9 +53,7 @@ option(CASPAR_ENABLED "Whether to enable CASPAR-accelerated bundle adjustment" O
 option(CASPAR_USE_DOUBLE "Use double precision in Caspar solver" OFF)
 
 # The arael backend is on by default and needs a Rust toolchain. On Windows
-# it is off by default: the build file cargo-arael generates for the
-# backend's C library (src/colmap/estimators/arael/cxx) names a Unix
-# static library and Unix system libraries.
+# it is off by default: COLMAP has not been built with it there yet.
 if(CMAKE_HOST_WIN32)
     set(_arael_enabled_default OFF)
 else()
