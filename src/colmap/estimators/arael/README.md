@@ -252,8 +252,8 @@ the solver loop. The host analyses the problem's structure once per
 solve. `--BundleAdjustmentArael.gpu_assembly 0` keeps assembly on the
 host and still allows GPU linear solves. An f64 GPU solve reaches
 the host's result to rounding; where the cost is nearly flat, the two
-can stop at different points (the glass-cup problems of the
-[solver table](#solver-table-the-same-problem-for-every-column)).
+can stop at different points (glass cup late in the
+[benchmark](#the-five-problems-with-different-results)).
 
 The incremental mapper requests the selected arael GPU for global
 bundle adjustment. Local bundle adjustment and pose refinement during
@@ -357,246 +357,281 @@ cargo run --release --features f32,gpu-cuda --example schur_bench -- \
 
 ## Benchmark
 
-Two tables with different claims: the solver table times the backends
-on the same bundle adjustment problems, and a second form of it adds
-COLMAP's GPU backend, caspar; the pipeline table runs the mapper end to
-end with each backend as shipped.
+The solver tables time the backends on the same bundle adjustment
+problems. The pipeline tables run the mapper end to end with each backend.
 
-**Setup.** One machine: AMD Ryzen 9 7950X3D (16 cores), 93 GB, NVIDIA
-GeForce RTX 4090 (driver 575.64.03, CUDA 12.9), Linux 6.8; an Ubuntu
-24.04 container with COLMAP upstream `950bddb2` and this branch as of
-this README, built with `ARAEL_ENABLED=ON` and `ARAEL_GPU=cuda,hip,cpu`;
-Ceres 2.2.0 and SuiteSparse 7.6 from Ubuntu's packages, OpenBLAS 0.3.26,
-arael 0.10.0. Each column ran separately with the settings below.
+The machine: AMD Ryzen 9 7950X3D (16 cores), 93 GB, NVIDIA GeForce RTX 4090
+(driver 575.64.03, CUDA 12.9), Linux 6.8, an Ubuntu 24.04 container.
 
-| column | backend | threads | |
-|---|---|---|---|
-| `ceres` | Ceres | 8 | |
-| `ceres-1` | Ceres | 1 | |
-| `arael` | arael | 8 | |
-| `arael-1` | arael | 1 | |
-| `arael-gpu` | arael | 8 | `gpu AUTO` on the RTX 4090 with local solves on the host (equivalent to `--Mapper.ba_local_gpu 0`) |
+The versions: COLMAP upstream `09be323d` with this branch at `039a41bf` and
+arael `3f8b0d1a`; Ceres master `bda17cf3` with SuiteSparse 7.6, cuDSS
+1.0.0.35 (NVIDIA's sparse solver) and OpenBLAS 0.3.26.
 
-**Scenes.** 34 scenes from the datasets of COLMAP's reconstruction
-benchmark (`benchmark/reconstruction/`), named `dataset/category/scene`
-as it names them. Each scene was extracted and matched once per camera
-setup on the machine, and every column starts from the same matches.
+### Scenes
 
-| dataset | scenes | camera setups |
+31 scenes from the datasets of COLMAP's reconstruction benchmark
+(`benchmark/reconstruction/`), named `dataset/category/scene` as it names
+them. Each scene was extracted and matched once, and every column starts
+from the same matches.
+
+| dataset | scenes | cameras |
 |---|---|---|
-| ETH3D DSLR (`eth3d-undistorted-legacy`) | pipes, courtyard, delivery_area, facade, bridge | ground truth, shared |
-| ETH3D rig (`eth3d-undistorted`) | terrains | ground truth (twice) |
-| ETH3D rig (`eth3d-undistorted`) | delivery_area | ground truth |
-| IMC 2023 | bike, kyiv-puppet-theater, cyprus, piazza_san_marco, sagrada_familia, dioscuri, british_museum, lincoln_memorial_statue, brandenburg_gate | per image |
-| IMC 2024 | transp_obj_glass_cup, dioscuri, multi-temporal-temple-baalshamin, church, lizard | per image |
-| BlendedMVS | 5b908d3dc6ab78485f3d24a9, 5ba19a8a360c7c30c1c169df, 5bf3a82cd439231948877aed, 5bb8a49aea1cfa39f1aa7f75 | ground truth (twice) |
-| BlendedMVS | 5b558a928bbfb62204e77ba2 | ground truth |
-| TartanAir v2, panoramas rendered as perspective views | UrbanConstruction-easy-P000, OldTownWinter-hard-P001, House-easy-P000, Office-hard-P006, AbandonedFactory-easy-P000, Hospital-hard-P000, Gascola-easy-P003, Ruins-hard-P000 | per folder |
+| ETH3D DSLR (`eth3d-undistorted-legacy`) | courtyard, delivery_area, facade, bridge | ground truth |
+| ETH3D rig (`eth3d-undistorted`) | terrains, delivery_area | ground truth |
+| IMC 2023 | kyiv-puppet-theater, cyprus, piazza_san_marco, sagrada_familia, dioscuri, british_museum, lincoln_memorial_statue, brandenburg_gate | one per image |
+| IMC 2024 | transp_obj_glass_cup, dioscuri, multi-temporal-temple-baalshamin, church, lizard | one per image |
+| BlendedMVS | 5b908d3dc6ab78485f3d24a9, 5ba19a8a360c7c30c1c169df, 5bf3a82cd439231948877aed, 5bb8a49aea1cfa39f1aa7f75, 5b558a928bbfb62204e77ba2 | ground truth |
+| TartanAir v2, panoramas rendered as perspective views | OldTownWinter-hard-P001, House-easy-P000, Office-hard-P006, AbandonedFactory-easy-P000, Hospital-hard-P000, Gascola-easy-P003, Ruins-hard-P000 | one per image folder (12 virtual cameras) |
 
-The camera setups are the benchmark harness's:
+"Ground truth": every image gets its ground-truth camera, shared as the
+ground truth shares it. ETH3D's intrinsics stay constant, and the ETH3D rig
+scenes run with their rig from the ground truth.
 
-- per image: one camera per image (IMC);
-- per folder: one camera per image folder (TartanAir's 12 virtual
-  cameras);
-- ground truth: every image gets its ground-truth camera, shared as the
-  ground truth shares it (ETH3D, BlendedMVS); ETH3D's intrinsics stay
-  constant, and the ETH3D rig scenes run with their rig from the
-  ground truth;
-- shared: one camera for all images (`--single_camera`). On ETH3D DSLR
-  the extraction leaves out the images whose size differs from the
-  first image's (facade: 11 of its 76), and the rest get their
-  ground-truth cameras.
-
-"Twice": the scene also runs in a second setup that the harness turns
-into the same problem (BlendedMVS shared, terrains per folder and per
-image); those runs count as more runs of it. Four of the scenes are
-large: `imc2023/phototourism/brandenburg_gate`, `imc2024/all/lizard`,
-`eth3d-undistorted/rig/delivery_area` and
+Four of the scenes are large: `imc2023/phototourism/brandenburg_gate`,
+`imc2024/all/lizard`, `eth3d-undistorted/rig/delivery_area` and
 `blended-mvs/BlendedMVS/5b558a928bbfb62204e77ba2`.
 
-### Solver table: the same problem for every column
+### Solver tables: the same problem for every column
 
-The problems are 81 global bundle adjustments of the mapper, three per
-scene from 27 scenes: every scene except pipes, bike,
-UrbanConstruction-easy-P000 and the four large ones. They come from
-one Ceres mapper run per scene in its first camera setup, which writes
+The Ceres and caspar columns were run at the branch's `56a00f92`, which has
+the same Ceres and caspar backends.
+
+| column | backend | threads | settings |
+|---|---|---|---|
+| `ceres`, `ceres-1` | Ceres | 8, 1 | |
+| `ceres-gpu` | Ceres | 8 | on the GPU, with cuDSS |
+| `caspar` | caspar, COLMAP's bundle adjustment on an NVIDIA GPU | 8 | f32, its default |
+| `arael`, `arael-1` | arael | 8, 1 | f64 |
+| `arael-f32` | arael | 8 | `precision F32` |
+| `arael-gpu` | arael on the GPU | 8 | `precision F32`, which `AUTO` picks on a GPU |
+| `arael-gpu-f64` | arael on the GPU | 8 | `precision F64` |
+| `arael-gpu-cg-f32` | arael on the GPU | 8 | `precision F32`, `schur_solve ITERATIVE` (conjugate gradients) |
+
+One solve runs at a time, pinned to the same 8 cores, or to one of them
+with 1 thread.
+
+The problems are 93 global bundle adjustments of the mapper, three per
+scene. They come from one Ceres mapper run per scene, which writes
 snapshots of its reconstruction (`--Mapper.snapshot_path`) after a
-registration and its local bundle adjustment: the state the next
-global bundle adjustment receives. Per scene, the first snapshot with
-at least 10 frames, the middle one and the last one ("early",
-"middle", "late").
+registration and its local bundle adjustment: the state the next global
+bundle adjustment receives. Per scene, the first snapshot with at least 10
+frames, the middle one and the last one ("early", "middle", "late"). They
+have 10 to 470 images and up to 1.8 million observations.
 
-Each column solves the mapper's global bundle adjustment on the
-snapshot (trivial loss, focal length and extra parameters refined,
-principal point fixed), timed around building the adjuster and
-solving, at the fewest iterations that bring its cost within 1e-5
-relative of its own converged cost; median of 5 rounds. On 77 problems
-every column reaches the same result: the RMS reprojection errors agree
-to 5e-6 relative. The figures below are over those 77. On the other
-four, iterations to each column's converged cost and the cost:
+#### Time to a target
 
-| problem | Ceres | arael | arael on the GPU |
-|---|---|---|---|
-| imc2024/all/transp_obj_glass_cup, early | 1001 (at the cap), 295.554 | 1000 (at the cap), 291.477 | 1000 (at the cap), 291.475 |
-| imc2024/all/transp_obj_glass_cup, middle | 1001 (at the cap), 332.709 | 1000 (at the cap), 332.565 | 1000 (at the cap), 332.565 |
-| imc2024/all/transp_obj_glass_cup, late | 1001 (at the cap), 325.349 | 239, 332.145 | 215, 332.429 |
-| imc2023/phototourism/sagrada_familia, early | 1001 (at the cap), 52562.3 | 1000 (at the cap), 52563.1 | 1000 (at the cap), 52563.1 |
+The target of a problem is the lowest final cost of any column, each run to
+its own end or 1000 iterations. A column's time is that of the mapper's
+global bundle adjustment with the fewest iterations that bring the cost
+within a relative tolerance of the target: the median of 5 rounds, 3 for
+the four large scenes. The costs are evaluated in f64 for every column.
 
-| | ceres | ceres-1 | arael | arael-1 | arael-gpu |
-|---|---|---|---|---|---|
-| time to convergence, 77 problems [s] | 60.6 | 95.6 | 7.38 | 19.6 | 3.79 |
-| problems converged in 1 or 2 iterations | 53 | 53 | 71 | 71 | 71 |
+The tables are over 88 problems. On the other five Ceres and arael end
+more than 1e-3 apart; they are listed below. `caspar` has a table of its
+own, as it runs only a part of the problems.
 
-How many times longer one column took than another on the same
-problem:
+Tolerance 1e-3, reached by every column on all 88:
 
-| | geometric mean | min | max |
-|---|---|---|---|
-| Ceres / arael, both at 8 threads | 6.7 | 1.8 | 34.0 |
-| Ceres / arael, both at 1 thread | 4.2 | 1.5 | 15.5 |
-| Ceres at 8 threads / arael at 1 | 3.2 | 0.68 | 19.3 |
-| arael on the host / arael on the GPU | 1.8 | 0.81 | 5.9 |
-| Ceres / arael on the GPU | 12.0 | 1.6 | 47.0 |
-
-Three of the problems, each the late snapshot of its scene, time to
-convergence in seconds:
-
-| problem | frames | observations | ceres | ceres-1 | arael | arael-1 | arael-gpu |
-|---|---|---|---|---|---|---|---|
-| imc2023/phototourism/sagrada_familia | 90 | 599602 | 2.94 | 3.67 | 0.29 | 0.84 | 0.09 |
-| imc2023/phototourism/british_museum | 170 | 750642 | 4.78 | 6.43 | 0.41 | 1.34 | 0.13 |
-| tartanair-v2-perspective/infrastructure/Hospital-hard-P000 | 50 | 99530 | 0.43 | 0.85 | 0.06 | 0.12 | 0.02 |
-
-### Solver table on the GPU: caspar
-
-caspar is COLMAP's bundle adjustment on an NVIDIA GPU
-(`CASPAR_ENABLED`), here built for the RTX 4090 with CUDA 12.9, in
-single precision, its default (column `caspar`), and in double
-precision (`CASPAR_USE_DOUBLE`, column `caspar-f64`). It runs 57 of the
-81 problems: it has no adapter for the TartanAir scenes' camera model,
-SIMPLE_PINHOLE (21 problems), and does not refine a rig's sensor poses
-(the 3 problems of `eth3d-undistorted/rig/terrains`).
-
-**Time to one target.** caspar stops at a higher cost than the other
-columns. Relative to the lowest cost any column reached on a problem,
-caspar's converged cost is higher by a median of 2.8e-5 in single
-precision (57 times the lowest on `imc2024/all/church`, late) and 1e-13
-in double precision (at most 0.14); Ceres and arael end within 1e-11 of
-it on most problems, at most 2.2e-2 on the four above. Timing each column
-to its own converged cost, as the solver table does, would credit
-caspar for stopping early. Here every column is timed to one target per
-problem, that lowest cost plus a relative tolerance, at the fewest
-iterations that reach it: the median of the five timed rounds where
-those rounds meet the target, otherwise the single solve at that
-iteration count from the search for it. A cost 1e-4 higher in relative
-terms is a reprojection RMS 5e-5 higher.
-
-Problems that reach the target, of 57:
-
-| tolerance | ceres, ceres-1 | arael, arael-gpu | arael-1 | caspar | caspar-f64 |
-|---|---|---|---|---|---|
-| 1e-5 | 53 | 55 | 55 | 22 | 51 |
-| 1e-4 | 53 | 55 | 56 | 40 | 53 |
-| 1e-3 | 54 | 55 | 56 | 51 | 54 |
-
-The problems missed are the four above. Ceres misses sagrada_familia
-early and the three glass-cup problems (the middle one reached at
-1e-3); arael and arael-gpu miss sagrada_familia early and glass cup
-late; arael-1 misses sagrada_familia early and, at 1e-5, glass cup
-early.
-
-Time over the problems every column reaches [s]:
-
-| tolerance | problems | ceres | ceres-1 | arael | arael-1 | arael-gpu | caspar | caspar-f64 |
+| column | reached, of 88 | under 50 images [s] | 50 to 200 [s] | over 200 [s] | all [s] | `ceres` / column, geometric mean | min | max |
 |---|---|---|---|---|---|---|---|---|
-| 1e-5 | 22 | 26.3 | 33.1 | 2.80 | 7.68 | 1.03 | 1.44 | 2.47 |
-| 1e-4 | 40 | 32.5 | 39.9 | 3.69 | 9.72 | 1.48 | 3.07 | 3.88 |
-| 1e-3 | 51 | 38.0 | 46.1 | 4.79 | 12.3 | 2.05 | 4.16 | 4.40 |
+| `ceres-1` | 88 | 4.33 | 29.3 | 64.9 | 98.5 | 0.7 | 0.36 | 1 |
+| `ceres` | 88 | 3.02 | 20.8 | 40.9 | 64.8 | 1 | | |
+| `ceres-gpu` | 88 | 3.03 | 14.8 | 41.7 | 59.4 | 1.0 | 0.8 | 1.9 |
+| `arael-1` | 88 | 1.83 | 7.23 | 13.9 | 22.9 | 2.1 | 0.63 | 5.4 |
+| `arael` | 88 | 0.683 | 2.14 | 3.77 | 6.59 | 5.6 | 1.7 | 17 |
+| `arael-f32` | 88 | 0.57 | 1.77 | 2.95 | 5.29 | 6.7 | 1.9 | 21 |
+| `arael-gpu` | 88 | 0.271 | 0.832 | 1.18 | 2.28 | 14.1 | 2.3 | 56 |
+| `arael-gpu-f64` | 88 | 0.3 | 0.863 | 1.32 | 2.48 | 12.7 | 2 | 49 |
+| `arael-gpu-cg-f32` | 88 | 0.277 | 0.828 | 1.31 | 2.41 | 13.4 | 2.3 | 54 |
 
-Seven of the problems, the time to a tolerance of 1e-5 in seconds, and
-caspar's to 1e-4 in the last column ("-": not reached within the cap
-of 1000 iterations):
+Tolerance 1e-5, the times over the 82 problems every column reaches:
 
-| problem | observations | ceres | arael | arael-gpu | caspar | caspar-f64 | caspar, 1e-4 |
+| column | reached, of 88 | under 50 images [s] | 50 to 200 [s] | over 200 [s] | all [s] | `ceres` / column, geometric mean | min | max |
+|---|---|---|---|---|---|---|---|---|
+| `ceres-1` | 88 | 4.88 | 33.8 | 68.1 | 107 | 0.6 | 0.28 | 1 |
+| `ceres` | 88 | 3.25 | 22.1 | 40 | 65.3 | 1 | | |
+| `ceres-gpu` | 88 | 3.26 | 16.2 | 41.4 | 60.9 | 1.0 | 0.8 | 1.9 |
+| `arael-1` | 86 | 1.72 | 8.19 | 14.1 | 24 | 2.1 | 0.46 | 11 |
+| `arael` | 86 | 0.648 | 2.36 | 3.79 | 6.8 | 6.0 | 1.7 | 29 |
+| `arael-f32` | 86 | 0.57 | 1.99 | 3.18 | 5.73 | 6.8 | 1.9 | 21 |
+| `arael-gpu` | 86 | 0.263 | 0.841 | 1.11 | 2.21 | 16.0 | 2.3 | 56 |
+| `arael-gpu-f64` | 86 | 0.288 | 0.875 | 1.24 | 2.41 | 14.5 | 2 | 49 |
+| `arael-gpu-cg-f32` | 82 | 0.311 | 0.91 | 1.34 | 2.57 | 13.1 | 2.3 | 50 |
+
+caspar runs 61 of the 88 problems: it has no adapter for the TartanAir
+scenes' camera model, SIMPLE_PINHOLE, and does not refine a rig's sensor
+poses. It reaches 59 of them within 1e-3, 48 within 1e-4 and 26 within
+1e-5. Tolerance 1e-3, the times over those 59:
+
+| column | reached, of 61 | under 50 images [s] | 50 to 200 [s] | over 200 [s] | all [s] | `ceres` / column, geometric mean | min | max |
+|---|---|---|---|---|---|---|---|---|
+| `ceres` | 61 | 2.92 | 18.6 | 31.2 | 52.7 | 1 | | |
+| `ceres-gpu` | 61 | 2.93 | 12.7 | 31.7 | 47.4 | 1.1 | 0.8 | 1.9 |
+| `caspar` | 59 | 1.78 | 1.52 | 1.14 | 4.44 | 5.7 | 0.051 | 54 |
+| `arael` | 61 | 0.651 | 1.82 | 2.37 | 4.84 | 5.2 | 1.7 | 17 |
+| `arael-gpu` | 61 | 0.264 | 0.708 | 0.785 | 1.76 | 12.4 | 2.3 | 56 |
+| `arael-gpu-f64` | 61 | 0.29 | 0.725 | 0.862 | 1.88 | 11.3 | 2 | 49 |
+
+#### The five problems with different results
+
+Each column's final cost and its iterations, at most 1000 (Ceres counts the
+start as one). The mapper's default limit is 50.
+
+| problem | images | `ceres` | `caspar` | `arael` | `arael-gpu` | `arael-gpu-f64` | `arael-gpu-cg-f32` |
 |---|---|---|---|---|---|---|---|
-| blended-mvs/BlendedMVS/5bb8a49aea1cfa39f1aa7f75, late | 1118781 | 5.13 | 0.58 | 0.21 | 0.24 | 0.42 | 0.21 |
-| imc2023/phototourism/british_museum, late | 750642 | 4.78 | 0.41 | 0.13 | 0.10 | 0.15 | 0.10 |
-| imc2023/phototourism/sagrada_familia, late | 599602 | 2.94 | 0.29 | 0.09 | 0.08 | 0.11 | 0.07 |
-| imc2023/phototourism/lincoln_memorial_statue, late | 523804 | 4.20 | 0.34 | 0.10 | 0.08 | 0.19 | 0.06 |
-| eth3d-undistorted-legacy/dslr/courtyard, early | 49448 | 0.14 | 0.03 | 0.02 | - | 0.69 | - |
-| imc2024/all/church, early | 40870 | 0.11 | 0.02 | 0.01 | - | 1.92 | - |
-| imc2023/heritage/cyprus, early | 11606 | 0.02 | 0.01 | 0.01 | - | 0.04 | 0.01 |
+| imc2024/all/transp_obj_glass_cup, early | 10 | 295.554, 1001 | 1187.78, 14 | 306.542, 1000 | 308.271, 1000 | 306.542, 1000 | 320.444, 1000 |
+| imc2024/all/transp_obj_glass_cup, middle | 13 | 332.709, 1001 | 426.526, 14 | 344.329, 1000 | 347.398, 499 | 344.329, 1000 | 348.116, 138 |
+| imc2024/all/transp_obj_glass_cup, late | 16 | 325.349, 1001 | 339.204, 16 | 266.409, 1000 | 267.803, 894 | 266.245, 1000 | 271.715, 1000 |
+| imc2023/phototourism/sagrada_familia, early | 10 | 52562.3, 1001 | 144023, 18 | 49636.9, 25 | 49638.5, 95 | 49636.9, 25 | 49649.6, 47 |
+| imc2024/all/lizard, late | 470 | 1023119, 1001 | 1058421, 18 | 1021961, 76 | 1022016, 123 | 1021961, 76 | 1022065, 103 |
 
-### Pipeline table: as shipped
+#### Peak memory
 
-The mapper run end to end with each backend on its defaults. Each
-scene other than the four large ones runs in each of its camera setups
-in all five columns, with two random seeds (one for pipes, bike and
-UrbanConstruction-easy-P000): 76 runs per column. The four large
-scenes run once, in their first camera setup, in the 8-thread columns
-only: 392 runs in all. It reports what a user of each backend gets:
-registered images, pose accuracy (AUC, the area under the pose-error
-curve, at 0.5, 1, 5 and 10 degrees), reprojection quantiles, mapper
-wall time, bundle adjustment time from the records, peak memory.
+Over the 93 problems: the host memory a solve adds to the process, and the
+GPU's memory in use during it, with the runtime's own.
 
-The table is labelled as shipped because its columns do not solve the
-same problems: the mapper's path diverges after the first solve.
-
-Totals over the 76 runs of every column:
-
-| | ceres | ceres-1 | arael | arael-1 | arael-gpu |
-|---|---|---|---|---|---|
-| mapper [s] | 6661 | 10133 | 1738 | 3413 | 1520 |
-| bundle adjustment, global [s] | 3418 | 6199 | 367 | 960 | 138 |
-| bundle adjustment, local [s] | 1211 | 1749 | 283 | 661 | 281 |
-| bundle adjustment share of the mapper | 69% | 78% | 37% | 47% | 28% |
-
-`arael-gpu` solved all of its 3475 global bundle adjustments on the
-GPU.
-
-How many times longer one column took than another on the same run,
-geometric mean over the runs of each camera setup: Ceres against arael
-at the same thread count, and arael on the host against arael on the
-GPU:
-
-| camera setup | runs | mapper, Ceres / arael, 8 threads | mapper, Ceres / arael, 1 thread | global bundle adjustment, Ceres / arael, 8 threads | global bundle adjustment, Ceres / arael, 1 thread | mapper, host / GPU | global bundle adjustment, host / GPU |
-|---|---|---|---|---|---|---|---|
-| ground truth and shared (ETH3D, BlendedMVS) | 38 | 2.6 | 2.2 | 4.9 | 3.7 | 1.07 | 1.8 |
-| per folder (TartanAir) | 15 | 3.2 | 2.9 | 6.5 | 5.2 | 1.02 | 1.5 |
-| per image (IMC) | 23 | 3.2 | 2.6 | 7.2 | 4.7 | 1.13 | 1.8 |
-
-Three of the scenes, mapper wall time in seconds (means over the two
-seeds):
-
-| scene | images | ceres | ceres-1 | arael | arael-1 | arael-gpu |
-|---|---|---|---|---|---|---|
-| imc2023/phototourism/sagrada_familia | 90 | 652 | 1120 | 63 | 129 | 48 |
-| imc2023/phototourism/british_museum | 176 | 460 | 707 | 123 | 195 | 101 |
-| eth3d-undistorted/rig/terrains, ground truth | 660 | 161 | 275 | 52 | 74 | 49 |
-
-The large scenes, mapper wall time in seconds and AUC at 5 degrees:
-
-| scene | images registered | ceres | arael | arael-gpu |
+| column | host, median [MB] | host, largest [MB] | GPU, median [MB] | GPU, largest [MB] |
 |---|---|---|---|---|
-| imc2024/all/lizard | 679 of 704 | 1949 (36.4) | 304 (43.5) | 142 (43.5) |
-| blended-mvs/BlendedMVS/5b558a928bbfb62204e77ba2 | 472 of 472 | 784 (95.9) | 178 (95.8) | 138 (95.8) |
-| imc2023/phototourism/brandenburg_gate | 349 of 350 | 722 (71.2) | 188 (70.7) | 142 (70.7) |
-| eth3d-undistorted/rig/delivery_area | 948 of 948 | 126 (66.0) | 38 (82.4) | 36 (82.4) |
+| `ceres` | 62 | 1531 | | |
+| `ceres-gpu` | 172 | 1606 | 470 | 786 |
+| `caspar` | 104 | 239 | 431 | 786 |
+| `arael` | 71 | 1533 | | |
+| `arael-f32` | 48 | 1007 | | |
+| `arael-gpu` | 149 | 756 | 524 | 1426 |
+| `arael-gpu-f64` | 150 | 784 | 583 | 1896 |
+| `arael-gpu-cg-f32` | 149 | 808 | 524 | 1925 |
 
-arael's peak memory divided by Ceres's, per run: 0.93 (geometric
-mean), 0.38 to 1.06.
+#### Large models
 
-Quality: the median difference in AUC at 5 degrees between the two
-8-thread columns is 0.00 over their 76 runs, and both register the
-same number of images on 70 of them. One run differs by more than 5
-AUC points: `imc2023/urban/kyiv-puppet-theater`, seed 1, where arael
-reaches 26.2 against Ceres's 37.2 (the same 24 of 26 images registered;
-arael on the GPU 38.6; seed 0: 38.3 against 38.8). On
-`imc2023/haiper/bike`, seed 0, both fail (AUC5 0.0); arael at 1 thread
-and on the GPU reach 87.0. At 1 thread the median is 0.00, the columns
-register the same number of images on 68 of the 76 runs, and only bike
-differs by more than 5 AUC points. arael on the GPU and on the host:
-median 0.00, the same number of images on 74 of the 76 runs.
+One bundle adjustment of each of the three models of Inria's
+[Hierarchical 3D Gaussians](https://repo-sam.inria.fr/fungraph/hierarchical-3d-gaussians/)
+dataset, solved once per column with at most 50 iterations (Ceres 15). The
+time is that of the whole call, with COLMAP's preparation and the solver's
+setup. The models' tracks were rebuilt from the images' observations, Small
+City's pixel coordinates halved to fit its cameras, and Campus's points
+with fewer than two observations removed.
+
+`-direct` factors Ceres's reduced camera system, where COLMAP picks an
+iterative solver above 1000 images on the host and 4000 on a GPU. "Behind"
+counts the observations that end behind their camera; the cost leaves them
+out.
+
+Example: 1,499 images, 2,718,226 observations.
+
+| column | time [s] | iterations | cost above the lowest | largest error [px] | behind | host [GB] | GPU [GB] |
+|---|---|---|---|---|---|---|---|
+| `arael-gpu` | 1.0 | 6 | 0.00% | 11 | 0 | 1.5 | 2.6 |
+| `arael-gpu-cg-f32` | 1.1 | 11 | 0.00% | 11 | 0 | 1.5 | 2.1 |
+| `caspar` | 1.5 | 50 | 0.05% | 11 | 2 | 0.9 | 0.9 |
+| `arael-gpu-f64` | 1.8 | 6 | 0.00% | 11 | 4 | 1.5 | 3.4 |
+| `arael-f32` | 5.3 | 6 | 0.00% | 11 | 0 | 2.2 | |
+| `arael` | 8.7 | 6 | 0.00% | 11 | 4 | 3.2 | |
+| `ceres-direct` | 31.5 | 11 | 0.00% | 11 | 0 | 3.3 | |
+| `ceres` | 90.8 | 16 | 0.00% | 11 | 0 | 2.4 | |
+| `ceres-gpu` | 100.1 | 11 | 0.00% | 11 | 0 | 3.1 | 1.5 |
+
+Small City: 5,822 images, 26,706,465 observations.
+
+| column | time [s] | iterations | cost above the lowest | largest error [px] | behind | host [GB] | GPU [GB] |
+|---|---|---|---|---|---|---|---|
+| `arael-gpu-cg-f32` | 10.6 | 10 | 0.20% | 5 | 0 | 9.6 | 16.3 |
+| `caspar` | 13.8 | 50 | 0.69% | 9 | 0 | 3.9 | 5.4 |
+| `arael-gpu` | 31.2 | 50 | 0.10% | 4 | 0 | 9.6 | 21.1 |
+| `arael` | 353.7 | 12 | 0.00% | 17 | 0 | 58.3 | |
+| `ceres-direct` | 614.8 | 16 | 0.00% | 16 | 0 | 24.7 | |
+| `arael-f32` | 797.9 | 50 | 0.10% | 4 | 0 | 32.9 | |
+| `ceres` | 1224.9 | 16 | 0.18% | 5 | 0 | 20.5 | |
+| `ceres-gpu-direct` | 2188.9 | 16 | 0.00% | 16 | 0 | 22.9 | 5.4 |
+| `arael-gpu-f64` | out of memory | | | | | | |
+
+Campus: 22,042 images, 29,521,059 observations.
+
+| column | time [s] | iterations | cost above the lowest | largest error [px] | behind | host [GB] | GPU [GB] |
+|---|---|---|---|---|---|---|---|
+| `arael-gpu-cg-f32` | 14.1 | 38 | 3.25% | 69 | 139 | 11.8 | 14.3 |
+| `caspar` | 16.2 | 50 | 2.97% | 154 | 0 | 4.7 | 6.3 |
+| `arael-gpu` | 18.5 | 19 | 0.01% | 17 | 152 | 11.9 | 18.4 |
+| `arael-f32` | 285.8 | 31 | 0.31% | 169 | 154 | 22.8 | |
+| `arael` | 367.9 | 24 | 0.00% | 17 | 161 | 35.2 | |
+| `ceres-direct` | 399.6 | 16 | 0.35% | 16 | 1 | 32.1 | |
+| `ceres` | 669.1 | 16 | 1.34% | 15 | 4 | 25.2 | |
+| `ceres-gpu-direct` | 950.9 | 16 | 0.35% | 16 | 1 | 28.1 | 9.2 |
+| `arael-gpu-f64` | out of memory | | | | | | |
+
+### Pipeline tables: the whole mapper
+
+The mapper from the matches to the finished model, with each backend for
+its local and global bundle adjustments and its pose refinement, 8 threads
+each:
+
+| column | settings |
+|---|---|
+| `ceres` | `ba_global_backend` and `ba_local_backend` `CERES` |
+| `arael` | the defaults: arael on the host in f64 |
+| `arael-gpu` | `BundleAdjustmentArael.gpu AUTO`: global and local bundle adjustments on the GPU, in f32 but for 6 of its 21,644 solves, which `AUTO` ran in f64 |
+
+Ten of the scenes, the four large ones and six others, with three random
+seeds: 90 runs, one at a time, pinned to the same 8 cores. The columns do
+not solve the same problems, as the mapper's path diverges after the first
+solve. transp_obj_glass_cup is not among the ten: in earlier runs no
+backend's model of it had a pose accuracy above 0.
+
+Sums over the 30 runs of a column:
+
+| | `ceres` | `arael` | `arael-gpu` |
+|---|---|---|---|
+| mapper [s] | 7123 | 1328 | 650 |
+| bundle adjustment, global [s] | 5013 | 578 | 77 |
+| bundle adjustment, local [s] | 934 | 260 | 88 |
+| bundle adjustment share of the mapper | 83% | 63% | 26% |
+
+The mapper's wall time per scene, the median of the three seeds with the
+smallest and the largest where they differ:
+
+| scene | images | `ceres` [s] | `arael` [s] | `arael-gpu` [s] |
+|---|---|---|---|---|
+| imc2024/all/lizard | 704 | 793 (641 to 1319) | 143 (129 to 176) | 46 (45 to 48) |
+| imc2023/phototourism/brandenburg_gate | 350 | 520 (496 to 546) | 82 (81 to 83) | 50 (49 to 50) |
+| blended-mvs/BlendedMVS/5b558a928bbfb62204e77ba2 | 472 | 489 (477 to 532) | 87 (86 to 93) | 50 (50 to 52) |
+| imc2023/phototourism/sagrada_familia | 90 | 190 (190 to 259) | 37 (33 to 70) | 14 (14 to 15) |
+| eth3d-undistorted/rig/delivery_area | 948 | 84 (81 to 86) | 22 (22 to 23) | 19 |
+| eth3d-undistorted-legacy/dslr/bridge | 110 | 58 (56 to 58) | 22 | 18 |
+| imc2024/all/church | 110 | 34 (34 to 37) | 14 (9 to 15) | 4 |
+| tartanair-v2-perspective/urban/OldTownWinter-hard-P001 | 50 panoramas | 21 | 8 | 5 |
+| imc2024/all/multi-temporal-temple-baalshamin | 26 | 14 (14 to 15) | 6 (5 to 7) | 5 (4 to 5) |
+| imc2023/urban/kyiv-puppet-theater | 26 | 6 (5 to 25) | 4 | 5 (4 to 5) |
+
+How many times longer one column took than another, from the medians:
+
+| | geometric mean over the scenes | min | max |
+|---|---|---|---|
+| `ceres` / `arael` | 3.4 | 1.3 (kyiv-puppet-theater) | 6.4 (brandenburg_gate) |
+| `ceres` / `arael-gpu` | 5.8 | 1.1 (kyiv-puppet-theater) | 17.4 (lizard) |
+| `arael` / `arael-gpu` | 1.7 | 0.9 (kyiv-puppet-theater) | 3.3 (church) |
+
+The images registered and the pose accuracy, as the area under the curve
+(AUC) of the pose errors up to 5 degrees, in percent:
+
+| scene | registered: `ceres` | `arael` | `arael-gpu` | AUC: `ceres` | `arael` | `arael-gpu` |
+|---|---|---|---|---|---|---|
+| imc2024/all/lizard | 677 (677 to 679) | 679 | 679 | 37.3 (36.8 to 37.5) | 37.5 (36.6 to 37.5) | 37.5 (37.4 to 37.5) |
+| imc2023/phototourism/brandenburg_gate | 349 | 349 | 349 | 71.7 (71.5 to 71.8) | 71.3 (71.2 to 71.4) | 71.5 (71.0 to 71.8) |
+| blended-mvs/BlendedMVS/5b558a928bbfb62204e77ba2 | 472 | 472 | 472 | 96.3 (96.2 to 96.3) | 96.3 (96.1 to 96.3) | 96.3 |
+| imc2023/phototourism/sagrada_familia | 90 | 90 | 90 | 59.9 (59.8 to 59.9) | 59.8 (59.5 to 60.0) | 60.0 (60.0 to 60.3) |
+| eth3d-undistorted/rig/delivery_area | 948 | 948 | 948 | 67.3 (66.9 to 93.4) | 77.7 (69.2 to 83.3) | 83.3 (67.8 to 92.2) |
+| eth3d-undistorted-legacy/dslr/bridge | 110 | 110 | 110 | 99.5 | 99.5 | 99.5 |
+| imc2024/all/church | 104 | 105 | 105 | 28.2 (28.0 to 28.4) | 27.3 (26.5 to 29.7) | 28.0 (27.3 to 29.9) |
+| tartanair-v2-perspective/urban/OldTownWinter-hard-P001 | 50 | 50 | 50 | 99.3 | 99.3 | 99.3 |
+| imc2024/all/multi-temporal-temple-baalshamin | 25 | 25 | 25 | 8.0 (8.0 to 8.1) | 8.3 (8.0 to 8.3) | 8.0 (7.9 to 8.1) |
+| imc2023/urban/kyiv-puppet-theater | 24 | 23 (22 to 24) | 24 | 38.7 (25.6 to 41.2) | 38.5 (29.3 to 38.8) | 36.3 (30.5 to 43.9) |
+
+On delivery_area and kyiv-puppet-theater one backend's seeds differ by up
+to 27 and 16 points, more than the backends do. The median reprojection
+error of a scene is the same to 0.01 px with every backend.
+
+The peak host memory of the mapper, divided by that with Ceres on the same
+run: `arael` 0.99 (geometric mean), 0.90 to 1.13; `arael-gpu` 1.02, 0.82 to
+1.35.
 
 ## What the fork changes
 
