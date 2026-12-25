@@ -1696,7 +1696,7 @@ pub extern "C" fn ba_problem_gpu_flush() {
 /// The solver ABI revision and model ID. Returns a static C string.
 #[no_mangle]
 pub extern "C" fn ba_problem_arael_abi() -> *const c_char {
-    c"1:52e476d7258d553ac5bddffb6ba33735".as_ptr()
+    c"1:5b05cc34bedfe7a0fe0414ecb42a8a2b".as_ptr()
 }
 
 /// The arael version the shim was built with; `pre` points at a static
@@ -3243,7 +3243,7 @@ pub unsafe extern "C" fn ba_problem_poses_try_get(p: *mut BaProblemHandle, r: u3
         None => std::ptr::null_mut(),
     }
 }
-/// Appends `n` elements built from `n` slot records of 12 u64 each (mask
+/// Appends `n` elements built from `n` slot records of 10 u64 each (mask
 /// word(s), then one slot per leaf), or `n` defaults when `slots` is null.
 /// Returns the first new element's key: its packed ref on a refs::Vec,
 /// its index on a std::vec::Vec.
@@ -3255,16 +3255,16 @@ pub unsafe extern "C" fn ba_problem_poses_push_n(p: *mut BaProblemHandle, slots:
     for i in 0..n as usize {
         let mut e: Pose = Default::default();
         if !slots.is_null() {
-            assign_slots_pose(&mut e, slots.add(i * 12));
+            assign_slots_pose(&mut e, slots.add(i * 10));
         }
         m.push(e);
     }
     if n == 0 { u32::MAX } else { m.ref_at(first).to_raw() }
 }
-/// Sets `rot` on elements `start..start + n` from values `stride` bytes
+/// Sets `world_from_rig_translation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_set_rot_n(
+pub unsafe extern "C" fn ba_problem_poses_set_world_from_rig_translation_n(
     p: *mut BaProblemHandle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -3273,14 +3273,14 @@ pub unsafe extern "C" fn ba_problem_poses_set_rot_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
-        m[start + i].rot.value = std::mem::transmute::<[f64; 4], CQuatF64>(std::ptr::read_unaligned(src as *const [f64; 4])).into();
+        m[start + i].world_from_rig.translation = std::mem::transmute::<[f64; 3], CVec3F64>(std::ptr::read_unaligned(src as *const [f64; 3])).into();
     }
     true
 }
-/// Reads `rot` of elements `start..start + n` into slots `stride` bytes
+/// Reads `world_from_rig_translation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_get_rot_n(
+pub unsafe extern "C" fn ba_problem_poses_get_world_from_rig_translation_n(
     p: *const BaProblemHandle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
     let m = &(*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -3289,15 +3289,48 @@ pub unsafe extern "C" fn ba_problem_poses_get_rot_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
-        let mv: CQuatF64 = m[start + i].rot.value.into();
+        let mv: CVec3F64 = m[start + i].world_from_rig.translation.into();
+        std::ptr::write_unaligned(dst as *mut [f64; 3], std::mem::transmute::<CVec3F64, [f64; 3]>(mv));
+    }
+    true
+}
+/// Sets `world_from_rig_rotation` on elements `start..start + n` from values `stride` bytes
+/// apart (0 broadcasts one value); false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_poses_set_world_from_rig_rotation_n(
+    p: *mut BaProblemHandle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
+    let m = &mut (*p).model.poses;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
+        m[start + i].world_from_rig.rotation = std::mem::transmute::<[f64; 4], CQuatF64>(std::ptr::read_unaligned(src as *const [f64; 4])).into();
+    }
+    true
+}
+/// Reads `world_from_rig_rotation` of elements `start..start + n` into slots `stride` bytes
+/// apart; false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_poses_get_world_from_rig_rotation_n(
+    p: *const BaProblemHandle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
+    let m = &(*p).model.poses;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
+        let mv: CQuatF64 = m[start + i].world_from_rig.rotation.into();
         std::ptr::write_unaligned(dst as *mut [f64; 4], std::mem::transmute::<CQuatF64, [f64; 4]>(mv));
     }
     true
 }
-/// Sets `rot_optimize` on elements `start..start + n` from values `stride` bytes
+/// Sets `world_from_rig_optimize_translation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_set_rot_optimize_n(
+pub unsafe extern "C" fn ba_problem_poses_set_world_from_rig_optimize_translation_n(
     p: *mut BaProblemHandle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -3306,14 +3339,14 @@ pub unsafe extern "C" fn ba_problem_poses_set_rot_optimize_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].rot.optimize = std::ptr::read_unaligned(src) != 0;
+        m[start + i].world_from_rig.optimize_translation = std::ptr::read_unaligned(src) != 0;
     }
     true
 }
-/// Reads `rot_optimize` of elements `start..start + n` into slots `stride` bytes
+/// Reads `world_from_rig_optimize_translation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_get_rot_optimize_n(
+pub unsafe extern "C" fn ba_problem_poses_get_world_from_rig_optimize_translation_n(
     p: *const BaProblemHandle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
     let m = &(*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -3322,46 +3355,14 @@ pub unsafe extern "C" fn ba_problem_poses_get_rot_optimize_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].rot.optimize as u8);
+        std::ptr::write_unaligned(dst, m[start + i].world_from_rig.optimize_translation as u8);
     }
     true
 }
-/// Sets `tx` on elements `start..start + n` from values `stride` bytes
+/// Sets `world_from_rig_optimize_rotation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_set_tx_n(
-    p: *mut BaProblemHandle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
-        m[start + i].tx.value = std::ptr::read_unaligned(src);
-    }
-    true
-}
-/// Reads `tx` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_get_tx_n(
-    p: *const BaProblemHandle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
-        std::ptr::write_unaligned(dst, m[start + i].tx.value);
-    }
-    true
-}
-/// Sets `tx_optimize` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_set_tx_optimize_n(
+pub unsafe extern "C" fn ba_problem_poses_set_world_from_rig_optimize_rotation_n(
     p: *mut BaProblemHandle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -3370,14 +3371,14 @@ pub unsafe extern "C" fn ba_problem_poses_set_tx_optimize_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].tx.optimize = std::ptr::read_unaligned(src) != 0;
+        m[start + i].world_from_rig.optimize_rotation = std::ptr::read_unaligned(src) != 0;
     }
     true
 }
-/// Reads `tx_optimize` of elements `start..start + n` into slots `stride` bytes
+/// Reads `world_from_rig_optimize_rotation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_get_tx_optimize_n(
+pub unsafe extern "C" fn ba_problem_poses_get_world_from_rig_optimize_rotation_n(
     p: *const BaProblemHandle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
     let m = &(*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -3386,135 +3387,7 @@ pub unsafe extern "C" fn ba_problem_poses_get_tx_optimize_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].tx.optimize as u8);
-    }
-    true
-}
-/// Sets `ty` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_set_ty_n(
-    p: *mut BaProblemHandle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
-        m[start + i].ty.value = std::ptr::read_unaligned(src);
-    }
-    true
-}
-/// Reads `ty` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_get_ty_n(
-    p: *const BaProblemHandle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
-        std::ptr::write_unaligned(dst, m[start + i].ty.value);
-    }
-    true
-}
-/// Sets `ty_optimize` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_set_ty_optimize_n(
-    p: *mut BaProblemHandle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].ty.optimize = std::ptr::read_unaligned(src) != 0;
-    }
-    true
-}
-/// Reads `ty_optimize` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_get_ty_optimize_n(
-    p: *const BaProblemHandle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].ty.optimize as u8);
-    }
-    true
-}
-/// Sets `tz` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_set_tz_n(
-    p: *mut BaProblemHandle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
-        m[start + i].tz.value = std::ptr::read_unaligned(src);
-    }
-    true
-}
-/// Reads `tz` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_get_tz_n(
-    p: *const BaProblemHandle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
-        std::ptr::write_unaligned(dst, m[start + i].tz.value);
-    }
-    true
-}
-/// Sets `tz_optimize` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_set_tz_optimize_n(
-    p: *mut BaProblemHandle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].tz.optimize = std::ptr::read_unaligned(src) != 0;
-    }
-    true
-}
-/// Reads `tz_optimize` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_poses_get_tz_optimize_n(
-    p: *const BaProblemHandle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].tz.optimize as u8);
+        std::ptr::write_unaligned(dst, m[start + i].world_from_rig.optimize_rotation as u8);
     }
     true
 }
@@ -5942,10 +5815,10 @@ pub unsafe extern "C" fn ba_problem_rig_cams_get_pp_optimize_n(
     }
     true
 }
-/// Sets `rot` on elements `start..start + n` from values `stride` bytes
+/// Sets `rig_from_cam_translation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cams_set_rot_n(
+pub unsafe extern "C" fn ba_problem_rig_cams_set_rig_from_cam_translation_n(
     p: *mut BaProblemHandle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
@@ -5954,14 +5827,14 @@ pub unsafe extern "C" fn ba_problem_rig_cams_set_rot_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
-        m[start + i].rot.value = std::mem::transmute::<[f64; 4], CQuatF64>(std::ptr::read_unaligned(src as *const [f64; 4])).into();
+        m[start + i].rig_from_cam.translation = std::mem::transmute::<[f64; 3], CVec3F64>(std::ptr::read_unaligned(src as *const [f64; 3])).into();
     }
     true
 }
-/// Reads `rot` of elements `start..start + n` into slots `stride` bytes
+/// Reads `rig_from_cam_translation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cams_get_rot_n(
+pub unsafe extern "C" fn ba_problem_rig_cams_get_rig_from_cam_translation_n(
     p: *const BaProblemHandle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
     let m = &(*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
@@ -5970,80 +5843,48 @@ pub unsafe extern "C" fn ba_problem_rig_cams_get_rot_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
-        let mv: CQuatF64 = m[start + i].rot.value.into();
-        std::ptr::write_unaligned(dst as *mut [f64; 4], std::mem::transmute::<CQuatF64, [f64; 4]>(mv));
-    }
-    true
-}
-/// Sets `rot_optimize` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cams_set_rot_optimize_n(
-    p: *mut BaProblemHandle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.rig_cams;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].rot.optimize = std::ptr::read_unaligned(src) != 0;
-    }
-    true
-}
-/// Reads `rot_optimize` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cams_get_rot_optimize_n(
-    p: *const BaProblemHandle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.rig_cams;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].rot.optimize as u8);
-    }
-    true
-}
-/// Sets `t` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cams_set_t_n(
-    p: *mut BaProblemHandle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.rig_cams;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
-        m[start + i].t.value = std::mem::transmute::<[f64; 3], CVec3F64>(std::ptr::read_unaligned(src as *const [f64; 3])).into();
-    }
-    true
-}
-/// Reads `t` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cams_get_t_n(
-    p: *const BaProblemHandle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.rig_cams;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
-        let mv: CVec3F64 = m[start + i].t.value.into();
+        let mv: CVec3F64 = m[start + i].rig_from_cam.translation.into();
         std::ptr::write_unaligned(dst as *mut [f64; 3], std::mem::transmute::<CVec3F64, [f64; 3]>(mv));
     }
     true
 }
-/// Sets `t_optimize` on elements `start..start + n` from values `stride` bytes
+/// Sets `rig_from_cam_rotation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cams_set_t_optimize_n(
+pub unsafe extern "C" fn ba_problem_rig_cams_set_rig_from_cam_rotation_n(
+    p: *mut BaProblemHandle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
+    let m = &mut (*p).model.rig_cams;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
+        m[start + i].rig_from_cam.rotation = std::mem::transmute::<[f64; 4], CQuatF64>(std::ptr::read_unaligned(src as *const [f64; 4])).into();
+    }
+    true
+}
+/// Reads `rig_from_cam_rotation` of elements `start..start + n` into slots `stride` bytes
+/// apart; false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_rig_cams_get_rig_from_cam_rotation_n(
+    p: *const BaProblemHandle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
+    let m = &(*p).model.rig_cams;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
+        let mv: CQuatF64 = m[start + i].rig_from_cam.rotation.into();
+        std::ptr::write_unaligned(dst as *mut [f64; 4], std::mem::transmute::<CQuatF64, [f64; 4]>(mv));
+    }
+    true
+}
+/// Sets `rig_from_cam_optimize_translation` on elements `start..start + n` from values `stride` bytes
+/// apart (0 broadcasts one value); false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_rig_cams_set_rig_from_cam_optimize_translation_n(
     p: *mut BaProblemHandle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
@@ -6052,14 +5893,14 @@ pub unsafe extern "C" fn ba_problem_rig_cams_set_t_optimize_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].t.optimize = std::ptr::read_unaligned(src) != 0;
+        m[start + i].rig_from_cam.optimize_translation = std::ptr::read_unaligned(src) != 0;
     }
     true
 }
-/// Reads `t_optimize` of elements `start..start + n` into slots `stride` bytes
+/// Reads `rig_from_cam_optimize_translation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cams_get_t_optimize_n(
+pub unsafe extern "C" fn ba_problem_rig_cams_get_rig_from_cam_optimize_translation_n(
     p: *const BaProblemHandle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
     let m = &(*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
@@ -6068,7 +5909,39 @@ pub unsafe extern "C" fn ba_problem_rig_cams_get_t_optimize_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].t.optimize as u8);
+        std::ptr::write_unaligned(dst, m[start + i].rig_from_cam.optimize_translation as u8);
+    }
+    true
+}
+/// Sets `rig_from_cam_optimize_rotation` on elements `start..start + n` from values `stride` bytes
+/// apart (0 broadcasts one value); false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_rig_cams_set_rig_from_cam_optimize_rotation_n(
+    p: *mut BaProblemHandle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
+    let m = &mut (*p).model.rig_cams;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
+        m[start + i].rig_from_cam.optimize_rotation = std::ptr::read_unaligned(src) != 0;
+    }
+    true
+}
+/// Reads `rig_from_cam_optimize_rotation` of elements `start..start + n` into slots `stride` bytes
+/// apart; false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_rig_cams_get_rig_from_cam_optimize_rotation_n(
+    p: *const BaProblemHandle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
+    let m = &(*p).model.rig_cams;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
+        std::ptr::write_unaligned(dst, m[start + i].rig_from_cam.optimize_rotation as u8);
     }
     true
 }
@@ -7329,68 +7202,36 @@ pub unsafe extern "C" fn ba_problem_point_pos_set_optimize(p: *mut Point, v: boo
     (*p).pos.optimize = v;
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_rot(p: *const Pose) -> CQuatF64 {
-    (*p).rot.value.into()
+pub unsafe extern "C" fn ba_problem_pose_world_from_rig_translation(p: *const Pose) -> CVec3F64 {
+    (*p).world_from_rig.translation.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_set_rot(p: *mut Pose, v: CQuatF64) {
-    (*p).rot.value = v.into();
+pub unsafe extern "C" fn ba_problem_pose_world_from_rig_set_translation(p: *mut Pose, v: CVec3F64) {
+    (*p).world_from_rig.translation = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_rot_optimize(p: *const Pose) -> bool {
-    (*p).rot.optimize
+pub unsafe extern "C" fn ba_problem_pose_world_from_rig_rotation(p: *const Pose) -> CQuatF64 {
+    (*p).world_from_rig.rotation.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_rot_set_optimize(p: *mut Pose, v: bool) {
-    (*p).rot.optimize = v;
+pub unsafe extern "C" fn ba_problem_pose_world_from_rig_set_rotation(p: *mut Pose, v: CQuatF64) {
+    (*p).world_from_rig.rotation = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_tx(p: *const Pose) -> f64 {
-    (*p).tx.value
+pub unsafe extern "C" fn ba_problem_pose_world_from_rig_optimize_translation(p: *const Pose) -> bool {
+    (*p).world_from_rig.optimize_translation
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_set_tx(p: *mut Pose, v: f64) {
-    (*p).tx.value = v;
+pub unsafe extern "C" fn ba_problem_pose_world_from_rig_set_optimize_translation(p: *mut Pose, v: bool) {
+    (*p).world_from_rig.optimize_translation = v;
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_tx_optimize(p: *const Pose) -> bool {
-    (*p).tx.optimize
+pub unsafe extern "C" fn ba_problem_pose_world_from_rig_optimize_rotation(p: *const Pose) -> bool {
+    (*p).world_from_rig.optimize_rotation
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_tx_set_optimize(p: *mut Pose, v: bool) {
-    (*p).tx.optimize = v;
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_ty(p: *const Pose) -> f64 {
-    (*p).ty.value
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_set_ty(p: *mut Pose, v: f64) {
-    (*p).ty.value = v;
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_ty_optimize(p: *const Pose) -> bool {
-    (*p).ty.optimize
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_ty_set_optimize(p: *mut Pose, v: bool) {
-    (*p).ty.optimize = v;
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_tz(p: *const Pose) -> f64 {
-    (*p).tz.value
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_set_tz(p: *mut Pose, v: f64) {
-    (*p).tz.value = v;
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_tz_optimize(p: *const Pose) -> bool {
-    (*p).tz.optimize
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_pose_tz_set_optimize(p: *mut Pose, v: bool) {
-    (*p).tz.optimize = v;
+pub unsafe extern "C" fn ba_problem_pose_world_from_rig_set_optimize_rotation(p: *mut Pose, v: bool) {
+    (*p).world_from_rig.optimize_rotation = v;
 }
 #[no_mangle]
 pub unsafe extern "C" fn ba_problem_pose_images_len(p: *const Pose) -> u32 {
@@ -7862,36 +7703,36 @@ pub unsafe extern "C" fn ba_problem_rig_cam_pp_set_optimize(p: *mut RigCam, v: b
     (*p).pp.optimize = v;
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cam_rot(p: *const RigCam) -> CQuatF64 {
-    (*p).rot.value.into()
+pub unsafe extern "C" fn ba_problem_rig_cam_rig_from_cam_translation(p: *const RigCam) -> CVec3F64 {
+    (*p).rig_from_cam.translation.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cam_set_rot(p: *mut RigCam, v: CQuatF64) {
-    (*p).rot.value = v.into();
+pub unsafe extern "C" fn ba_problem_rig_cam_rig_from_cam_set_translation(p: *mut RigCam, v: CVec3F64) {
+    (*p).rig_from_cam.translation = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cam_rot_optimize(p: *const RigCam) -> bool {
-    (*p).rot.optimize
+pub unsafe extern "C" fn ba_problem_rig_cam_rig_from_cam_rotation(p: *const RigCam) -> CQuatF64 {
+    (*p).rig_from_cam.rotation.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cam_rot_set_optimize(p: *mut RigCam, v: bool) {
-    (*p).rot.optimize = v;
+pub unsafe extern "C" fn ba_problem_rig_cam_rig_from_cam_set_rotation(p: *mut RigCam, v: CQuatF64) {
+    (*p).rig_from_cam.rotation = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cam_t(p: *const RigCam) -> CVec3F64 {
-    (*p).t.value.into()
+pub unsafe extern "C" fn ba_problem_rig_cam_rig_from_cam_optimize_translation(p: *const RigCam) -> bool {
+    (*p).rig_from_cam.optimize_translation
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cam_set_t(p: *mut RigCam, v: CVec3F64) {
-    (*p).t.value = v.into();
+pub unsafe extern "C" fn ba_problem_rig_cam_rig_from_cam_set_optimize_translation(p: *mut RigCam, v: bool) {
+    (*p).rig_from_cam.optimize_translation = v;
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cam_t_optimize(p: *const RigCam) -> bool {
-    (*p).t.optimize
+pub unsafe extern "C" fn ba_problem_rig_cam_rig_from_cam_optimize_rotation(p: *const RigCam) -> bool {
+    (*p).rig_from_cam.optimize_rotation
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_rig_cam_t_set_optimize(p: *mut RigCam, v: bool) {
-    (*p).t.optimize = v;
+pub unsafe extern "C" fn ba_problem_rig_cam_rig_from_cam_set_optimize_rotation(p: *mut RigCam, v: bool) {
+    (*p).rig_from_cam.optimize_rotation = v;
 }
 #[no_mangle]
 pub unsafe extern "C" fn ba_problem_rig_fixed_image_cam(p: *const RigFixedImage) -> u32 {
@@ -8383,32 +8224,20 @@ unsafe fn assign_slots_point(e: &mut Point, s: *const u64) {
 }
 
 /// Assigns a slot record's masked leaves onto a `Pose`: 1 mask
-/// word(s), then 11 slot(s), one per leaf in field order.
+/// word(s), then 9 slot(s), one per leaf in field order.
 #[allow(dead_code)]
 unsafe fn assign_slots_pose(e: &mut Pose, s: *const u64) {
     if *s.add(0) & (1u64 << 0) != 0 {
-        e.rot.value = std::mem::transmute::<[f64; 4], CQuatF64>([f64::from_bits(*s.add(1)), f64::from_bits(*s.add(2)), f64::from_bits(*s.add(3)), f64::from_bits(*s.add(4))]).into();
+        e.world_from_rig.translation = std::mem::transmute::<[f64; 3], CVec3F64>([f64::from_bits(*s.add(1)), f64::from_bits(*s.add(2)), f64::from_bits(*s.add(3))]).into();
     }
     if *s.add(0) & (1u64 << 1) != 0 {
-        e.rot.optimize = *s.add(5) != 0;
+        e.world_from_rig.rotation = std::mem::transmute::<[f64; 4], CQuatF64>([f64::from_bits(*s.add(4)), f64::from_bits(*s.add(5)), f64::from_bits(*s.add(6)), f64::from_bits(*s.add(7))]).into();
     }
     if *s.add(0) & (1u64 << 2) != 0 {
-        e.tx.value = f64::from_bits(*s.add(6));
+        e.world_from_rig.optimize_translation = *s.add(8) != 0;
     }
     if *s.add(0) & (1u64 << 3) != 0 {
-        e.tx.optimize = *s.add(7) != 0;
-    }
-    if *s.add(0) & (1u64 << 4) != 0 {
-        e.ty.value = f64::from_bits(*s.add(8));
-    }
-    if *s.add(0) & (1u64 << 5) != 0 {
-        e.ty.optimize = *s.add(9) != 0;
-    }
-    if *s.add(0) & (1u64 << 6) != 0 {
-        e.tz.value = f64::from_bits(*s.add(10));
-    }
-    if *s.add(0) & (1u64 << 7) != 0 {
-        e.tz.optimize = *s.add(11) != 0;
+        e.world_from_rig.optimize_rotation = *s.add(9) != 0;
     }
 }
 
@@ -8525,16 +8354,16 @@ unsafe fn assign_slots_rig_cam(e: &mut RigCam, s: *const u64) {
         e.pp.optimize = *s.add(33) != 0;
     }
     if *s.add(0) & (1u64 << 32) != 0 {
-        e.rot.value = std::mem::transmute::<[f64; 4], CQuatF64>([f64::from_bits(*s.add(34)), f64::from_bits(*s.add(35)), f64::from_bits(*s.add(36)), f64::from_bits(*s.add(37))]).into();
+        e.rig_from_cam.translation = std::mem::transmute::<[f64; 3], CVec3F64>([f64::from_bits(*s.add(34)), f64::from_bits(*s.add(35)), f64::from_bits(*s.add(36))]).into();
     }
     if *s.add(0) & (1u64 << 33) != 0 {
-        e.rot.optimize = *s.add(38) != 0;
+        e.rig_from_cam.rotation = std::mem::transmute::<[f64; 4], CQuatF64>([f64::from_bits(*s.add(37)), f64::from_bits(*s.add(38)), f64::from_bits(*s.add(39)), f64::from_bits(*s.add(40))]).into();
     }
     if *s.add(0) & (1u64 << 34) != 0 {
-        e.t.value = std::mem::transmute::<[f64; 3], CVec3F64>([f64::from_bits(*s.add(39)), f64::from_bits(*s.add(40)), f64::from_bits(*s.add(41))]).into();
+        e.rig_from_cam.optimize_translation = *s.add(41) != 0;
     }
     if *s.add(0) & (1u64 << 35) != 0 {
-        e.t.optimize = *s.add(42) != 0;
+        e.rig_from_cam.optimize_rotation = *s.add(42) != 0;
     }
 }
 
@@ -10301,7 +10130,7 @@ pub extern "C" fn ba_problem_f32_gpu_flush() {
 /// The solver ABI revision and model ID. Returns a static C string.
 #[no_mangle]
 pub extern "C" fn ba_problem_f32_arael_abi() -> *const c_char {
-    c"1:5bf604ae08a1e30efe9342689859aa6f".as_ptr()
+    c"1:ec4bc885300b8287dfa8cf1e610ec01d".as_ptr()
 }
 
 /// The arael version the shim was built with; `pre` points at a static
@@ -11848,7 +11677,7 @@ pub unsafe extern "C" fn ba_problem_f32_poses_try_get(p: *mut BaProblemF32Handle
         None => std::ptr::null_mut(),
     }
 }
-/// Appends `n` elements built from `n` slot records of 12 u64 each (mask
+/// Appends `n` elements built from `n` slot records of 10 u64 each (mask
 /// word(s), then one slot per leaf), or `n` defaults when `slots` is null.
 /// Returns the first new element's key: its packed ref on a refs::Vec,
 /// its index on a std::vec::Vec.
@@ -11860,49 +11689,82 @@ pub unsafe extern "C" fn ba_problem_f32_poses_push_n(p: *mut BaProblemF32Handle,
     for i in 0..n as usize {
         let mut e: Pose = Default::default();
         if !slots.is_null() {
-            assign_slots_pose(&mut e, slots.add(i * 12));
+            assign_slots_pose(&mut e, slots.add(i * 10));
         }
         m.push(e);
     }
     if n == 0 { u32::MAX } else { m.ref_at(first).to_raw() }
 }
-/// Sets `rot` on elements `start..start + n` from values `stride` bytes
+/// Sets `world_from_rig_translation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_set_rot_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const f32, n: u32, stride: i64) -> bool {
+pub unsafe extern "C" fn ba_problem_f32_poses_set_world_from_rig_translation_n(
+    p: *mut BaProblemF32Handle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.poses;
     let (start, n) = (start as usize, n as usize);
     if start + n > m.len() {
         return false;
     }
     for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f32;
-        m[start + i].rot.value = std::mem::transmute::<[f32; 4], CQuatF32>(std::ptr::read_unaligned(src as *const [f32; 4])).into();
+        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
+        m[start + i].world_from_rig.translation = std::mem::transmute::<[f64; 3], CVec3F64>(std::ptr::read_unaligned(src as *const [f64; 3])).into();
     }
     true
 }
-/// Reads `rot` of elements `start..start + n` into slots `stride` bytes
+/// Reads `world_from_rig_translation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_get_rot_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut f32, n: u32, stride: i64) -> bool {
+pub unsafe extern "C" fn ba_problem_f32_poses_get_world_from_rig_translation_n(
+    p: *const BaProblemF32Handle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
     let m = &(*p).model.poses;
     let (start, n) = (start as usize, n as usize);
     if start + n > m.len() {
         return false;
     }
     for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f32;
-        let mv: CQuatF32 = m[start + i].rot.value.into();
-        std::ptr::write_unaligned(dst as *mut [f32; 4], std::mem::transmute::<CQuatF32, [f32; 4]>(mv));
+        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
+        let mv: CVec3F64 = m[start + i].world_from_rig.translation.into();
+        std::ptr::write_unaligned(dst as *mut [f64; 3], std::mem::transmute::<CVec3F64, [f64; 3]>(mv));
     }
     true
 }
-/// Sets `rot_optimize` on elements `start..start + n` from values `stride` bytes
+/// Sets `world_from_rig_rotation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_set_rot_optimize_n(
+pub unsafe extern "C" fn ba_problem_f32_poses_set_world_from_rig_rotation_n(
+    p: *mut BaProblemF32Handle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
+    let m = &mut (*p).model.poses;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
+        m[start + i].world_from_rig.rotation = std::mem::transmute::<[f64; 4], CQuatF64>(std::ptr::read_unaligned(src as *const [f64; 4])).into();
+    }
+    true
+}
+/// Reads `world_from_rig_rotation` of elements `start..start + n` into slots `stride` bytes
+/// apart; false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_f32_poses_get_world_from_rig_rotation_n(
+    p: *const BaProblemF32Handle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
+    let m = &(*p).model.poses;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
+        let mv: CQuatF64 = m[start + i].world_from_rig.rotation.into();
+        std::ptr::write_unaligned(dst as *mut [f64; 4], std::mem::transmute::<CQuatF64, [f64; 4]>(mv));
+    }
+    true
+}
+/// Sets `world_from_rig_optimize_translation` on elements `start..start + n` from values `stride` bytes
+/// apart (0 broadcasts one value); false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_f32_poses_set_world_from_rig_optimize_translation_n(
     p: *mut BaProblemF32Handle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -11911,14 +11773,14 @@ pub unsafe extern "C" fn ba_problem_f32_poses_set_rot_optimize_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].rot.optimize = std::ptr::read_unaligned(src) != 0;
+        m[start + i].world_from_rig.optimize_translation = std::ptr::read_unaligned(src) != 0;
     }
     true
 }
-/// Reads `rot_optimize` of elements `start..start + n` into slots `stride` bytes
+/// Reads `world_from_rig_optimize_translation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_get_rot_optimize_n(
+pub unsafe extern "C" fn ba_problem_f32_poses_get_world_from_rig_optimize_translation_n(
     p: *const BaProblemF32Handle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
     let m = &(*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -11927,46 +11789,14 @@ pub unsafe extern "C" fn ba_problem_f32_poses_get_rot_optimize_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].rot.optimize as u8);
+        std::ptr::write_unaligned(dst, m[start + i].world_from_rig.optimize_translation as u8);
     }
     true
 }
-/// Sets `tx` on elements `start..start + n` from values `stride` bytes
+/// Sets `world_from_rig_optimize_rotation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_set_tx_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const f32, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f32;
-        m[start + i].tx.value = std::ptr::read_unaligned(src);
-    }
-    true
-}
-/// Reads `tx` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_get_tx_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut f32, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f32;
-        std::ptr::write_unaligned(dst, m[start + i].tx.value);
-    }
-    true
-}
-/// Sets `tx_optimize` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_set_tx_optimize_n(
+pub unsafe extern "C" fn ba_problem_f32_poses_set_world_from_rig_optimize_rotation_n(
     p: *mut BaProblemF32Handle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -11975,14 +11805,14 @@ pub unsafe extern "C" fn ba_problem_f32_poses_set_tx_optimize_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].tx.optimize = std::ptr::read_unaligned(src) != 0;
+        m[start + i].world_from_rig.optimize_rotation = std::ptr::read_unaligned(src) != 0;
     }
     true
 }
-/// Reads `tx_optimize` of elements `start..start + n` into slots `stride` bytes
+/// Reads `world_from_rig_optimize_rotation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_get_tx_optimize_n(
+pub unsafe extern "C" fn ba_problem_f32_poses_get_world_from_rig_optimize_rotation_n(
     p: *const BaProblemF32Handle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
     let m = &(*p).model.poses;
     let (start, n) = (start as usize, n as usize);
@@ -11991,135 +11821,7 @@ pub unsafe extern "C" fn ba_problem_f32_poses_get_tx_optimize_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].tx.optimize as u8);
-    }
-    true
-}
-/// Sets `ty` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_set_ty_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const f32, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f32;
-        m[start + i].ty.value = std::ptr::read_unaligned(src);
-    }
-    true
-}
-/// Reads `ty` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_get_ty_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut f32, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f32;
-        std::ptr::write_unaligned(dst, m[start + i].ty.value);
-    }
-    true
-}
-/// Sets `ty_optimize` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_set_ty_optimize_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].ty.optimize = std::ptr::read_unaligned(src) != 0;
-    }
-    true
-}
-/// Reads `ty_optimize` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_get_ty_optimize_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].ty.optimize as u8);
-    }
-    true
-}
-/// Sets `tz` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_set_tz_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const f32, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f32;
-        m[start + i].tz.value = std::ptr::read_unaligned(src);
-    }
-    true
-}
-/// Reads `tz` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_get_tz_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut f32, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f32;
-        std::ptr::write_unaligned(dst, m[start + i].tz.value);
-    }
-    true
-}
-/// Sets `tz_optimize` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_set_tz_optimize_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].tz.optimize = std::ptr::read_unaligned(src) != 0;
-    }
-    true
-}
-/// Reads `tz_optimize` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_poses_get_tz_optimize_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.poses;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].tz.optimize as u8);
+        std::ptr::write_unaligned(dst, m[start + i].world_from_rig.optimize_rotation as u8);
     }
     true
 }
@@ -12230,15 +11932,15 @@ pub unsafe extern "C" fn ba_problem_f32_points_push_n(p: *mut BaProblemF32Handle
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
 pub unsafe extern "C" fn ba_problem_f32_points_set_pos_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const f32, n: u32, stride: i64) -> bool {
+    p: *mut BaProblemF32Handle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.points;
     let (start, n) = (start as usize, n as usize);
     if start + n > m.len() {
         return false;
     }
     for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f32;
-        m[start + i].pos.value = std::mem::transmute::<[f32; 3], CVec3F32>(std::ptr::read_unaligned(src as *const [f32; 3])).into();
+        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
+        m[start + i].pos.value = std::mem::transmute::<[f64; 3], CVec3F64>(std::ptr::read_unaligned(src as *const [f64; 3])).into();
     }
     true
 }
@@ -12246,16 +11948,16 @@ pub unsafe extern "C" fn ba_problem_f32_points_set_pos_n(
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
 pub unsafe extern "C" fn ba_problem_f32_points_get_pos_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut f32, n: u32, stride: i64) -> bool {
+    p: *const BaProblemF32Handle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
     let m = &(*p).model.points;
     let (start, n) = (start as usize, n as usize);
     if start + n > m.len() {
         return false;
     }
     for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f32;
-        let mv: CVec3F32 = m[start + i].pos.value.into();
-        std::ptr::write_unaligned(dst as *mut [f32; 3], std::mem::transmute::<CVec3F32, [f32; 3]>(mv));
+        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
+        let mv: CVec3F64 = m[start + i].pos.value.into();
+        std::ptr::write_unaligned(dst as *mut [f64; 3], std::mem::transmute::<CVec3F64, [f64; 3]>(mv));
     }
     true
 }
@@ -14547,43 +14249,76 @@ pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_pp_optimize_n(
     }
     true
 }
-/// Sets `rot` on elements `start..start + n` from values `stride` bytes
+/// Sets `rig_from_cam_translation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_rot_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const f32, n: u32, stride: i64) -> bool {
+pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_rig_from_cam_translation_n(
+    p: *mut BaProblemF32Handle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
     if start + n > m.len() {
         return false;
     }
     for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f32;
-        m[start + i].rot.value = std::mem::transmute::<[f32; 4], CQuatF32>(std::ptr::read_unaligned(src as *const [f32; 4])).into();
+        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
+        m[start + i].rig_from_cam.translation = std::mem::transmute::<[f64; 3], CVec3F64>(std::ptr::read_unaligned(src as *const [f64; 3])).into();
     }
     true
 }
-/// Reads `rot` of elements `start..start + n` into slots `stride` bytes
+/// Reads `rig_from_cam_translation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_rot_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut f32, n: u32, stride: i64) -> bool {
+pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_rig_from_cam_translation_n(
+    p: *const BaProblemF32Handle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
     let m = &(*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
     if start + n > m.len() {
         return false;
     }
     for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f32;
-        let mv: CQuatF32 = m[start + i].rot.value.into();
-        std::ptr::write_unaligned(dst as *mut [f32; 4], std::mem::transmute::<CQuatF32, [f32; 4]>(mv));
+        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
+        let mv: CVec3F64 = m[start + i].rig_from_cam.translation.into();
+        std::ptr::write_unaligned(dst as *mut [f64; 3], std::mem::transmute::<CVec3F64, [f64; 3]>(mv));
     }
     true
 }
-/// Sets `rot_optimize` on elements `start..start + n` from values `stride` bytes
+/// Sets `rig_from_cam_rotation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_rot_optimize_n(
+pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_rig_from_cam_rotation_n(
+    p: *mut BaProblemF32Handle, start: u32, v: *const f64, n: u32, stride: i64) -> bool {
+    let m = &mut (*p).model.rig_cams;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f64;
+        m[start + i].rig_from_cam.rotation = std::mem::transmute::<[f64; 4], CQuatF64>(std::ptr::read_unaligned(src as *const [f64; 4])).into();
+    }
+    true
+}
+/// Reads `rig_from_cam_rotation` of elements `start..start + n` into slots `stride` bytes
+/// apart; false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_rig_from_cam_rotation_n(
+    p: *const BaProblemF32Handle, start: u32, out: *mut f64, n: u32, stride: i64) -> bool {
+    let m = &(*p).model.rig_cams;
+    let (start, n) = (start as usize, n as usize);
+    if start + n > m.len() {
+        return false;
+    }
+    for i in 0..n {
+        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f64;
+        let mv: CQuatF64 = m[start + i].rig_from_cam.rotation.into();
+        std::ptr::write_unaligned(dst as *mut [f64; 4], std::mem::transmute::<CQuatF64, [f64; 4]>(mv));
+    }
+    true
+}
+/// Sets `rig_from_cam_optimize_translation` on elements `start..start + n` from values `stride` bytes
+/// apart (0 broadcasts one value); false when the range exceeds the collection.
+#[no_mangle]
+pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_rig_from_cam_optimize_translation_n(
     p: *mut BaProblemF32Handle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
@@ -14592,14 +14327,14 @@ pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_rot_optimize_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].rot.optimize = std::ptr::read_unaligned(src) != 0;
+        m[start + i].rig_from_cam.optimize_translation = std::ptr::read_unaligned(src) != 0;
     }
     true
 }
-/// Reads `rot_optimize` of elements `start..start + n` into slots `stride` bytes
+/// Reads `rig_from_cam_optimize_translation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_rot_optimize_n(
+pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_rig_from_cam_optimize_translation_n(
     p: *const BaProblemF32Handle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
     let m = &(*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
@@ -14608,47 +14343,14 @@ pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_rot_optimize_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].rot.optimize as u8);
+        std::ptr::write_unaligned(dst, m[start + i].rig_from_cam.optimize_translation as u8);
     }
     true
 }
-/// Sets `t` on elements `start..start + n` from values `stride` bytes
+/// Sets `rig_from_cam_optimize_rotation` on elements `start..start + n` from values `stride` bytes
 /// apart (0 broadcasts one value); false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_t_n(
-    p: *mut BaProblemF32Handle, start: u32, v: *const f32, n: u32, stride: i64) -> bool {
-    let m = &mut (*p).model.rig_cams;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const f32;
-        m[start + i].t.value = std::mem::transmute::<[f32; 3], CVec3F32>(std::ptr::read_unaligned(src as *const [f32; 3])).into();
-    }
-    true
-}
-/// Reads `t` of elements `start..start + n` into slots `stride` bytes
-/// apart; false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_t_n(
-    p: *const BaProblemF32Handle, start: u32, out: *mut f32, n: u32, stride: i64) -> bool {
-    let m = &(*p).model.rig_cams;
-    let (start, n) = (start as usize, n as usize);
-    if start + n > m.len() {
-        return false;
-    }
-    for i in 0..n {
-        let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut f32;
-        let mv: CVec3F32 = m[start + i].t.value.into();
-        std::ptr::write_unaligned(dst as *mut [f32; 3], std::mem::transmute::<CVec3F32, [f32; 3]>(mv));
-    }
-    true
-}
-/// Sets `t_optimize` on elements `start..start + n` from values `stride` bytes
-/// apart (0 broadcasts one value); false when the range exceeds the collection.
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_t_optimize_n(
+pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_rig_from_cam_optimize_rotation_n(
     p: *mut BaProblemF32Handle, start: u32, v: *const u8, n: u32, stride: i64) -> bool {
     let m = &mut (*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
@@ -14657,14 +14359,14 @@ pub unsafe extern "C" fn ba_problem_f32_rig_cams_set_t_optimize_n(
     }
     for i in 0..n {
         let src = (v as *const u8).offset((i as i64 * stride) as isize) as *const u8;
-        m[start + i].t.optimize = std::ptr::read_unaligned(src) != 0;
+        m[start + i].rig_from_cam.optimize_rotation = std::ptr::read_unaligned(src) != 0;
     }
     true
 }
-/// Reads `t_optimize` of elements `start..start + n` into slots `stride` bytes
+/// Reads `rig_from_cam_optimize_rotation` of elements `start..start + n` into slots `stride` bytes
 /// apart; false when the range exceeds the collection.
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_t_optimize_n(
+pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_rig_from_cam_optimize_rotation_n(
     p: *const BaProblemF32Handle, start: u32, out: *mut u8, n: u32, stride: i64) -> bool {
     let m = &(*p).model.rig_cams;
     let (start, n) = (start as usize, n as usize);
@@ -14673,7 +14375,7 @@ pub unsafe extern "C" fn ba_problem_f32_rig_cams_get_t_optimize_n(
     }
     for i in 0..n {
         let dst = (out as *mut u8).offset((i as i64 * stride) as isize) as *mut u8;
-        std::ptr::write_unaligned(dst, m[start + i].t.optimize as u8);
+        std::ptr::write_unaligned(dst, m[start + i].rig_from_cam.optimize_rotation as u8);
     }
     true
 }
@@ -15918,11 +15620,11 @@ pub unsafe extern "C" fn ba_problem_f32_observation_set_px(p: *mut Observation, 
     (*p).px = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_point_pos(p: *const Point) -> CVec3F32 {
+pub unsafe extern "C" fn ba_problem_f32_point_pos(p: *const Point) -> CVec3F64 {
     (*p).pos.value.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_point_set_pos(p: *mut Point, v: CVec3F32) {
+pub unsafe extern "C" fn ba_problem_f32_point_set_pos(p: *mut Point, v: CVec3F64) {
     (*p).pos.value = v.into();
 }
 #[no_mangle]
@@ -15934,68 +15636,36 @@ pub unsafe extern "C" fn ba_problem_f32_point_pos_set_optimize(p: *mut Point, v:
     (*p).pos.optimize = v;
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_rot(p: *const Pose) -> CQuatF32 {
-    (*p).rot.value.into()
+pub unsafe extern "C" fn ba_problem_f32_pose_world_from_rig_translation(p: *const Pose) -> CVec3F64 {
+    (*p).world_from_rig.translation.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_set_rot(p: *mut Pose, v: CQuatF32) {
-    (*p).rot.value = v.into();
+pub unsafe extern "C" fn ba_problem_f32_pose_world_from_rig_set_translation(p: *mut Pose, v: CVec3F64) {
+    (*p).world_from_rig.translation = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_rot_optimize(p: *const Pose) -> bool {
-    (*p).rot.optimize
+pub unsafe extern "C" fn ba_problem_f32_pose_world_from_rig_rotation(p: *const Pose) -> CQuatF64 {
+    (*p).world_from_rig.rotation.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_rot_set_optimize(p: *mut Pose, v: bool) {
-    (*p).rot.optimize = v;
+pub unsafe extern "C" fn ba_problem_f32_pose_world_from_rig_set_rotation(p: *mut Pose, v: CQuatF64) {
+    (*p).world_from_rig.rotation = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_tx(p: *const Pose) -> f32 {
-    (*p).tx.value
+pub unsafe extern "C" fn ba_problem_f32_pose_world_from_rig_optimize_translation(p: *const Pose) -> bool {
+    (*p).world_from_rig.optimize_translation
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_set_tx(p: *mut Pose, v: f32) {
-    (*p).tx.value = v;
+pub unsafe extern "C" fn ba_problem_f32_pose_world_from_rig_set_optimize_translation(p: *mut Pose, v: bool) {
+    (*p).world_from_rig.optimize_translation = v;
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_tx_optimize(p: *const Pose) -> bool {
-    (*p).tx.optimize
+pub unsafe extern "C" fn ba_problem_f32_pose_world_from_rig_optimize_rotation(p: *const Pose) -> bool {
+    (*p).world_from_rig.optimize_rotation
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_tx_set_optimize(p: *mut Pose, v: bool) {
-    (*p).tx.optimize = v;
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_ty(p: *const Pose) -> f32 {
-    (*p).ty.value
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_set_ty(p: *mut Pose, v: f32) {
-    (*p).ty.value = v;
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_ty_optimize(p: *const Pose) -> bool {
-    (*p).ty.optimize
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_ty_set_optimize(p: *mut Pose, v: bool) {
-    (*p).ty.optimize = v;
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_tz(p: *const Pose) -> f32 {
-    (*p).tz.value
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_set_tz(p: *mut Pose, v: f32) {
-    (*p).tz.value = v;
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_tz_optimize(p: *const Pose) -> bool {
-    (*p).tz.optimize
-}
-#[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_pose_tz_set_optimize(p: *mut Pose, v: bool) {
-    (*p).tz.optimize = v;
+pub unsafe extern "C" fn ba_problem_f32_pose_world_from_rig_set_optimize_rotation(p: *mut Pose, v: bool) {
+    (*p).world_from_rig.optimize_rotation = v;
 }
 #[no_mangle]
 pub unsafe extern "C" fn ba_problem_f32_pose_images_len(p: *const Pose) -> u32 {
@@ -16467,36 +16137,36 @@ pub unsafe extern "C" fn ba_problem_f32_rig_cam_pp_set_optimize(p: *mut RigCam, 
     (*p).pp.optimize = v;
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cam_rot(p: *const RigCam) -> CQuatF32 {
-    (*p).rot.value.into()
+pub unsafe extern "C" fn ba_problem_f32_rig_cam_rig_from_cam_translation(p: *const RigCam) -> CVec3F64 {
+    (*p).rig_from_cam.translation.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cam_set_rot(p: *mut RigCam, v: CQuatF32) {
-    (*p).rot.value = v.into();
+pub unsafe extern "C" fn ba_problem_f32_rig_cam_rig_from_cam_set_translation(p: *mut RigCam, v: CVec3F64) {
+    (*p).rig_from_cam.translation = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cam_rot_optimize(p: *const RigCam) -> bool {
-    (*p).rot.optimize
+pub unsafe extern "C" fn ba_problem_f32_rig_cam_rig_from_cam_rotation(p: *const RigCam) -> CQuatF64 {
+    (*p).rig_from_cam.rotation.into()
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cam_rot_set_optimize(p: *mut RigCam, v: bool) {
-    (*p).rot.optimize = v;
+pub unsafe extern "C" fn ba_problem_f32_rig_cam_rig_from_cam_set_rotation(p: *mut RigCam, v: CQuatF64) {
+    (*p).rig_from_cam.rotation = v.into();
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cam_t(p: *const RigCam) -> CVec3F32 {
-    (*p).t.value.into()
+pub unsafe extern "C" fn ba_problem_f32_rig_cam_rig_from_cam_optimize_translation(p: *const RigCam) -> bool {
+    (*p).rig_from_cam.optimize_translation
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cam_set_t(p: *mut RigCam, v: CVec3F32) {
-    (*p).t.value = v.into();
+pub unsafe extern "C" fn ba_problem_f32_rig_cam_rig_from_cam_set_optimize_translation(p: *mut RigCam, v: bool) {
+    (*p).rig_from_cam.optimize_translation = v;
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cam_t_optimize(p: *const RigCam) -> bool {
-    (*p).t.optimize
+pub unsafe extern "C" fn ba_problem_f32_rig_cam_rig_from_cam_optimize_rotation(p: *const RigCam) -> bool {
+    (*p).rig_from_cam.optimize_rotation
 }
 #[no_mangle]
-pub unsafe extern "C" fn ba_problem_f32_rig_cam_t_set_optimize(p: *mut RigCam, v: bool) {
-    (*p).t.optimize = v;
+pub unsafe extern "C" fn ba_problem_f32_rig_cam_rig_from_cam_set_optimize_rotation(p: *mut RigCam, v: bool) {
+    (*p).rig_from_cam.optimize_rotation = v;
 }
 #[no_mangle]
 pub unsafe extern "C" fn ba_problem_f32_rig_fixed_image_cam(p: *const RigFixedImage) -> u32 {
@@ -16980,7 +16650,7 @@ unsafe fn assign_slots_observation(e: &mut Observation, s: *const u64) {
 #[allow(dead_code)]
 unsafe fn assign_slots_point(e: &mut Point, s: *const u64) {
     if *s.add(0) & (1u64 << 0) != 0 {
-        e.pos.value = std::mem::transmute::<[f32; 3], CVec3F32>([f64::from_bits(*s.add(1)) as f32, f64::from_bits(*s.add(2)) as f32, f64::from_bits(*s.add(3)) as f32]).into();
+        e.pos.value = std::mem::transmute::<[f64; 3], CVec3F64>([f64::from_bits(*s.add(1)), f64::from_bits(*s.add(2)), f64::from_bits(*s.add(3))]).into();
     }
     if *s.add(0) & (1u64 << 1) != 0 {
         e.pos.optimize = *s.add(4) != 0;
@@ -16988,32 +16658,20 @@ unsafe fn assign_slots_point(e: &mut Point, s: *const u64) {
 }
 
 /// Assigns a slot record's masked leaves onto a `Pose`: 1 mask
-/// word(s), then 11 slot(s), one per leaf in field order.
+/// word(s), then 9 slot(s), one per leaf in field order.
 #[allow(dead_code)]
 unsafe fn assign_slots_pose(e: &mut Pose, s: *const u64) {
     if *s.add(0) & (1u64 << 0) != 0 {
-        e.rot.value = std::mem::transmute::<[f32; 4], CQuatF32>([f64::from_bits(*s.add(1)) as f32, f64::from_bits(*s.add(2)) as f32, f64::from_bits(*s.add(3)) as f32, f64::from_bits(*s.add(4)) as f32]).into();
+        e.world_from_rig.translation = std::mem::transmute::<[f64; 3], CVec3F64>([f64::from_bits(*s.add(1)), f64::from_bits(*s.add(2)), f64::from_bits(*s.add(3))]).into();
     }
     if *s.add(0) & (1u64 << 1) != 0 {
-        e.rot.optimize = *s.add(5) != 0;
+        e.world_from_rig.rotation = std::mem::transmute::<[f64; 4], CQuatF64>([f64::from_bits(*s.add(4)), f64::from_bits(*s.add(5)), f64::from_bits(*s.add(6)), f64::from_bits(*s.add(7))]).into();
     }
     if *s.add(0) & (1u64 << 2) != 0 {
-        e.tx.value = f64::from_bits(*s.add(6)) as f32;
+        e.world_from_rig.optimize_translation = *s.add(8) != 0;
     }
     if *s.add(0) & (1u64 << 3) != 0 {
-        e.tx.optimize = *s.add(7) != 0;
-    }
-    if *s.add(0) & (1u64 << 4) != 0 {
-        e.ty.value = f64::from_bits(*s.add(8)) as f32;
-    }
-    if *s.add(0) & (1u64 << 5) != 0 {
-        e.ty.optimize = *s.add(9) != 0;
-    }
-    if *s.add(0) & (1u64 << 6) != 0 {
-        e.tz.value = f64::from_bits(*s.add(10)) as f32;
-    }
-    if *s.add(0) & (1u64 << 7) != 0 {
-        e.tz.optimize = *s.add(11) != 0;
+        e.world_from_rig.optimize_rotation = *s.add(9) != 0;
     }
 }
 
@@ -17130,16 +16788,16 @@ unsafe fn assign_slots_rig_cam(e: &mut RigCam, s: *const u64) {
         e.pp.optimize = *s.add(33) != 0;
     }
     if *s.add(0) & (1u64 << 32) != 0 {
-        e.rot.value = std::mem::transmute::<[f32; 4], CQuatF32>([f64::from_bits(*s.add(34)) as f32, f64::from_bits(*s.add(35)) as f32, f64::from_bits(*s.add(36)) as f32, f64::from_bits(*s.add(37)) as f32]).into();
+        e.rig_from_cam.translation = std::mem::transmute::<[f64; 3], CVec3F64>([f64::from_bits(*s.add(34)), f64::from_bits(*s.add(35)), f64::from_bits(*s.add(36))]).into();
     }
     if *s.add(0) & (1u64 << 33) != 0 {
-        e.rot.optimize = *s.add(38) != 0;
+        e.rig_from_cam.rotation = std::mem::transmute::<[f64; 4], CQuatF64>([f64::from_bits(*s.add(37)), f64::from_bits(*s.add(38)), f64::from_bits(*s.add(39)), f64::from_bits(*s.add(40))]).into();
     }
     if *s.add(0) & (1u64 << 34) != 0 {
-        e.t.value = std::mem::transmute::<[f32; 3], CVec3F32>([f64::from_bits(*s.add(39)) as f32, f64::from_bits(*s.add(40)) as f32, f64::from_bits(*s.add(41)) as f32]).into();
+        e.rig_from_cam.optimize_translation = *s.add(41) != 0;
     }
     if *s.add(0) & (1u64 << 35) != 0 {
-        e.t.optimize = *s.add(42) != 0;
+        e.rig_from_cam.optimize_rotation = *s.add(42) != 0;
     }
 }
 

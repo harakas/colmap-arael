@@ -4,6 +4,7 @@
 
 #include "colmap/estimators/bundle_adjustment_arael_internal.h"
 #include "colmap/estimators/bundle_adjustment_ceres.h"
+#include "colmap/estimators/solvers/similarity_transform.h"
 #include "colmap/geometry/rigid3_matchers.h"
 #include "colmap/math/math.h"
 #include "colmap/math/random.h"
@@ -63,10 +64,10 @@ BundleAdjustmentOptions FreeGaugeOptions() {
   return options;
 }
 
-// Options that hold the gauge with two frames.
+// Options that hold the gauge with three points.
 BundleAdjustmentOptions HeldGaugeOptions() {
   BundleAdjustmentOptions options;
-  options.arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
+  options.arael->gauge = AraelGauge::THREE_POINTS;
   return options;
 }
 
@@ -81,7 +82,7 @@ TEST(AraelBundleAdjuster, FreeGaugeByDefault) {
 TEST(AraelBundleAdjuster, OnlyCostJumpCanKeepAPartial) {
   namespace ba = colmap_arael::ba_problem;
   ba::BaProblem problem;
-  problem.poses().push().set_rot(arael::quaternd::identity());
+  problem.poses().push();
   problem.points().push().set_pos({1, 2, 3});
   ba::SolveError error{};
   error.status = arael::LmStatus::SolverFailed;
@@ -130,30 +131,28 @@ TEST(AraelBundleAdjuster, CostJumpRequiresFiniteParameters) {
   namespace ba = colmap_arael::ba_problem;
   ba::BaProblem problem;
   auto pose = problem.poses().push();
-  pose.set_rot(arael::quaternd::identity());
   auto cam = problem.cams().push();
   auto rig = problem.rig_cams().push();
-  rig.set_rot(arael::quaternd::identity());
   problem.points().push().set_pos({1, 2, 3});
   auto point = problem.points().push();
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double inf = std::numeric_limits<double>::infinity();
   ASSERT_TRUE(internal::HasFiniteAraelParameters(problem));
-  pose.set_tx(nan);
+  pose.world_from_rig().set_translation({nan, 0, 0});
   EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
-  pose.set_tx(1);
+  pose.world_from_rig().set_translation({1, 0, 0});
   cam.set_fx(inf);
   EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
   cam.set_fx(1);
   rig.set_e11(nan);
   EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
   rig.set_e11(0);
-  rig.set_t({0, inf, 0});
+  rig.rig_from_cam().set_translation({0, inf, 0});
   EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
-  rig.set_t({1, 0, 0});
-  pose.set_rot({0, {0, 0, 0}});
+  rig.rig_from_cam().set_translation({1, 0, 0});
+  pose.world_from_rig().set_rotation({0, {0, 0, 0}});
   EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
-  pose.set_rot(arael::quaternd::identity());
+  pose.world_from_rig().set_rotation(arael::quaternd::identity());
   point.set_pos({0, 0, nan});
   EXPECT_FALSE(internal::HasFiniteAraelParameters(problem));
   point.set_pos({0, 0, 1});
@@ -733,7 +732,7 @@ TEST(AraelBundleAdjuster, GaugeThreePoints) {
   ExpectValidSolve(304);
 }
 
-TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorld) {
+TEST(AraelBundleAdjuster, ConstantPosesParameterCount) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 2;
@@ -766,21 +765,14 @@ TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorld) {
   options.refine_rig_from_world = true;
   ExpectValidSolve(332);
 
-  options.arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
-  options.refine_rig_from_world = false;
-  ExpectValidSolve(320);
-
-  options.refine_rig_from_world = true;
-  ExpectValidSolve(325);
-
   config.SetConstantRigFromWorldPose(1);
-  ExpectValidSolve(325);
+  ExpectValidSolve(326);
 
   config.SetConstantRigFromWorldPose(2);
   ExpectValidSolve(320);
 }
 
-TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldFixSensorFromRig) {
+TEST(AraelBundleAdjuster, ConstantPosesParameterCountFixSensorFromRig) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 2;
@@ -814,21 +806,14 @@ TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldFixSensorFromRig) {
   options.refine_rig_from_world = true;
   ExpectValidSolve(320);
 
-  options.arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
-  options.refine_rig_from_world = false;
-  ExpectValidSolve(308);
-
-  options.refine_rig_from_world = true;
-  ExpectValidSolve(313);
-
   config.SetConstantRigFromWorldPose(1);
-  ExpectValidSolve(313);
+  ExpectValidSolve(314);
 
   config.SetConstantRigFromWorldPose(2);
   ExpectValidSolve(308);
 }
 
-TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldNoReferenceSensor) {
+TEST(AraelBundleAdjuster, ConstantPosesParameterCountNoReferenceSensor) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 2;
@@ -872,7 +857,6 @@ TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldNoReferenceSensor) {
   options.refine_sensor_from_rig = true;
   ExpectValidSolve(316);
 
-  options.arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
   options.refine_rig_from_world = false;
   ExpectValidSolve(304);
 
@@ -880,10 +864,10 @@ TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldNoReferenceSensor) {
   ExpectValidSolve(304);
 
   options.refine_rig_from_world = true;
-  ExpectValidSolve(309);
+  ExpectValidSolve(316);
 
   config.SetConstantRigFromWorldPose(1);
-  ExpectValidSolve(309);
+  ExpectValidSolve(310);
   options.refine_rig_from_world = false;
   ExpectValidSolve(304);
 
@@ -894,29 +878,8 @@ TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldNoReferenceSensor) {
   ExpectValidSolve(304);
 }
 
-TEST(AraelBundleAdjuster, GaugeTwoCamsFromWorldFallback) {
-  Reconstruction reconstruction;
-  SyntheticDatasetOptions synthetic_dataset_options;
-  synthetic_dataset_options.num_rigs = 1;
-  synthetic_dataset_options.num_cameras_per_rig = 2;
-  synthetic_dataset_options.num_frames_per_rig = 1;
-  synthetic_dataset_options.num_points3D = 100;
-  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
-
-  BundleAdjustmentConfig config;
-  config.AddImage(1);
-  config.AddImage(2);
-
-  // Two reference cameras in different frames are needed to hold the gauge
-  // with two cameras; without them three points hold it.
-  const auto summary = SolveArael(HeldGaugeOptions(), config, reconstruction);
-  ASSERT_NE(summary->termination_type,
-            BundleAdjustmentTerminationType::FAILURE);
-  EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
-}
-
-// Three constant points that span three dimensions hold the gauge, and
-// TWO_CAMS_FROM_WORLD then holds no frame on top of them.
+// THREE_POINTS holds the gauge with three points that span three
+// dimensions, constant ones first, and leaves the poses variable.
 TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
@@ -934,25 +897,25 @@ TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
   config.AddImage(1);
   config.AddImage(2);
 
-  // Free: 316 parameters. Two frames take out 7.
+  // Free: 316 parameters. Three points take out 9.
   {
     Reconstruction solved = orig_reconstruction;
     const auto summary = SolveArael(HeldGaugeOptions(), config, solved);
     ASSERT_TRUE(summary->IsSolutionUsable());
-    EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 309);
-    ExpectConstantCamFromWorld(solved.Image(1), orig_reconstruction.Image(1));
+    EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
+    ExpectVariableCamFromWorld(solved.Image(1), orig_reconstruction.Image(1));
   }
 
-  // One constant point does not hold the gauge: 3 less for the point.
+  // One constant point counts towards the three.
   config.AddConstantPoint(1);
   {
     Reconstruction solved = orig_reconstruction;
     const auto summary = SolveArael(HeldGaugeOptions(), config, solved);
     ASSERT_TRUE(summary->IsSolutionUsable());
-    EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 306);
+    EXPECT_EQ(GetAraelSummary(summary.get()).num_effective_parameters, 307);
   }
 
-  // Three do: 9 less for the points, and both poses stay variable.
+  // Three constant points are the three.
   config.AddConstantPoint(2);
   config.AddConstantPoint(3);
   {
@@ -970,8 +933,9 @@ TEST(AraelBundleAdjuster, ConstantPointsHoldTheGauge) {
 }
 
 // The gauge does not change the optimum: a solve with the gauge free
-// reaches the cost of one that holds it, at another representative.
-TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldGauge) {
+// reaches the cost of one that holds a frame's pose, at another
+// representative.
+TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldPose) {
   Reconstruction gt_reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 1;
@@ -988,13 +952,16 @@ TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldGauge) {
   synthetic_noise_options.rig_from_world_translation_stddev = 0.1;
   SynthesizeNoise(synthetic_noise_options, &noisy_reconstruction);
 
-  const auto solve = [](const BundleAdjustmentOptions& options,
-                        Reconstruction& reconstruction) {
+  const auto solve = [](const bool hold_pose, Reconstruction& reconstruction) {
     BundleAdjustmentConfig config;
+    if (hold_pose) {
+      config.SetConstantRigFromWorldPose(1);
+    }
     for (const image_t image_id : reconstruction.RegImageIds()) {
       config.AddImage(image_id);
     }
-    const auto summary = SolveArael(options, config, reconstruction);
+    const auto summary =
+        SolveArael(FreeGaugeOptions(), config, reconstruction);
     EXPECT_EQ(summary->termination_type,
               BundleAdjustmentTerminationType::CONVERGENCE);
     const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
@@ -1004,13 +971,13 @@ TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldGauge) {
 
   Reconstruction fixed_reconstruction = noisy_reconstruction;
   const AraelBundleAdjustmentSummary fixed =
-      solve(HeldGaugeOptions(), fixed_reconstruction);
+      solve(/*hold_pose=*/true, fixed_reconstruction);
   Reconstruction free_reconstruction = noisy_reconstruction;
   const AraelBundleAdjustmentSummary free =
-      solve(FreeGaugeOptions(), free_reconstruction);
+      solve(/*hold_pose=*/false, free_reconstruction);
 
-  // The fixed gauge takes the 7 freedoms of the similarity out.
-  EXPECT_EQ(fixed.num_effective_parameters + 7, free.num_effective_parameters);
+  // The pose takes 6 of the similarity's 7 freedoms out, all but the scale.
+  EXPECT_EQ(fixed.num_effective_parameters + 6, free.num_effective_parameters);
   EXPECT_NEAR(free.final_cost, fixed.final_cost, 1e-6 * fixed.final_cost);
   EXPECT_THAT(gt_reconstruction,
               ReconstructionNear(fixed_reconstruction,
@@ -1093,13 +1060,10 @@ TEST(AraelBundleAdjuster, HeldGaugeResultIsStableUnderRounding) {
     return difference;
   };
 
-  for (const AraelGauge gauge :
-       {AraelGauge::TWO_CAMS_FROM_WORLD, AraelGauge::THREE_POINTS}) {
-    SCOPED_TRACE(gauge);
-    const PoseDifference held = solve_twice(gauge, /*lambda_floor=*/-1.0);
-    EXPECT_LT(held.rotation_deg, 1e-9);
-    EXPECT_LT(held.proj_center, 1e-9);
-  }
+  const PoseDifference held =
+      solve_twice(AraelGauge::THREE_POINTS, /*lambda_floor=*/-1.0);
+  EXPECT_LT(held.rotation_deg, 1e-9);
+  EXPECT_LT(held.proj_center, 1e-9);
 
   const PoseDifference free =
       solve_twice(AraelGauge::FREE, /*lambda_floor=*/1e-8);
@@ -1466,7 +1430,7 @@ TEST(AraelBundleAdjuster, FreeGaugeFloor) {
   int index = 0;
   for (const Case& c : {Case{AraelGauge::FREE, -1, 1e-8},
                         Case{AraelGauge::FREE, 1e-6, 1e-6},
-                        Case{AraelGauge::TWO_CAMS_FROM_WORLD, -1, 1e-12}}) {
+                        Case{AraelGauge::THREE_POINTS, -1, 1e-12}}) {
     SCOPED_TRACE(c.gauge);
     const std::filesystem::path dir =
         CreateTestDir() / ("floor" + std::to_string(index++));
@@ -1714,7 +1678,7 @@ TEST(AraelBundleAdjuster, EmptyProblemHasNoGaugeToHold) {
   SynthesizeDataset(synthetic_dataset_options, &reconstruction);
 
   for (const AraelGauge gauge :
-       {AraelGauge::TWO_CAMS_FROM_WORLD, AraelGauge::THREE_POINTS}) {
+       {AraelGauge::FREE, AraelGauge::THREE_POINTS}) {
     SCOPED_TRACE(gauge);
     BundleAdjustmentOptions options;
     options.arael->gauge = gauge;
@@ -1907,8 +1871,17 @@ TEST(AraelBundleAdjuster, MetalRouteReachesTheHostsResult) {
   EXPECT_NEAR(s.final_cost,
               GetAraelSummary(host_summary.get()).final_cost,
               1e-6 * s.final_cost);
+  // The gauge is free: the two differ by a similarity, and by nothing else.
+  std::vector<Eigen::Vector3d> host_points;
+  std::vector<Eigen::Vector3d> gpu_points;
   for (const auto& [point3D_id, point3D] : on_host.Points3D()) {
-    EXPECT_LT((on_gpu.Point3D(point3D_id).xyz - point3D.xyz).norm(), 1e-4);
+    host_points.push_back(point3D.xyz);
+    gpu_points.push_back(on_gpu.Point3D(point3D_id).xyz);
+  }
+  Sim3d host_from_gpu;
+  ASSERT_TRUE(EstimateSim3d(gpu_points, host_points, host_from_gpu));
+  for (size_t i = 0; i < host_points.size(); ++i) {
+    EXPECT_LT((host_from_gpu * gpu_points[i] - host_points[i]).norm(), 1e-6);
   }
 }
 
@@ -3229,11 +3202,11 @@ std::shared_ptr<BundleAdjustmentSummary> SolveAraelF32(
   }
 }
 
-// The f32 model (AraelPrecision::F32) reaches the f64 model's result to the
-// precision of f32 parameters: on the host, on arael's CPU device and on
-// the machine's preferred GPU, each where the build has the runtime. With
-// the gauge free the two results differ by a similarity and are compared
-// after alignment; with the gauge held the points are compared as they are.
+// The f32 model (AraelPrecision::F32) reaches the f64 model's result: on the
+// host, on arael's CPU device and on the machine's preferred GPU, each where
+// the build has the runtime. With the gauge free the two results differ by a
+// similarity and are compared after alignment; with the gauge held the points
+// are compared as they are.
 TEST(AraelBundleAdjuster, F32ModelReachesTheF64Result) {
   COLMAP_SKIP_WITHOUT_ARAEL_F32();
   BundleAdjustmentConfig config;
@@ -3282,6 +3255,43 @@ TEST(AraelBundleAdjuster, F32ModelReachesTheF64Result) {
       }
     }
     EXPECT_TRUE(solved_on_host);
+  }
+}
+
+// The f32 model keeps its poses and points in f64: a scene ten thousand
+// times its size from the origin, where f32 coordinates are off by many
+// pixels, starts and ends at the f64 model's costs.
+TEST(AraelBundleAdjuster, F32ModelFarFromTheOrigin) {
+  COLMAP_SKIP_WITHOUT_ARAEL_F32();
+  BundleAdjustmentConfig config;
+  Reconstruction reconstruction = CancellationReconstruction(&config);
+  reconstruction.Normalize();
+  const double extent =
+      reconstruction.ComputeBoundingBox(0.1, 0.9, /*use_images=*/true)
+          .diagonal()
+          .norm();
+  reconstruction.Transform(Sim3d(1.0,
+                                 Eigen::Quaterniond::Identity(),
+                                 Eigen::Vector3d(1e4 * extent, 0, 0)));
+  Reconstruction in_f64 = reconstruction;
+  const auto f64_summary =
+      SolveArael(BundleAdjustmentOptions(), config, in_f64);
+  const AraelBundleAdjustmentSummary& f64 = GetAraelSummary(f64_summary.get());
+  for (const AraelGpu gpu : {AraelGpu::NONE, AraelGpu::CPU, AraelGpu::AUTO}) {
+    std::ostringstream name;
+    name << gpu;
+    SCOPED_TRACE(name.str());
+    Reconstruction in_f32 = reconstruction;
+    const auto summary =
+        SolveAraelF32(BundleAdjustmentOptions(), gpu, config, in_f32);
+    if (summary == nullptr) {
+      continue;
+    }
+    const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
+    EXPECT_TRUE(summary->IsSolutionUsable());
+    EXPECT_EQ(s.precision, AraelPrecision::F32);
+    EXPECT_NEAR(s.initial_cost, f64.initial_cost, 1e-5 * f64.initial_cost);
+    EXPECT_NEAR(s.final_cost, f64.final_cost, 1e-4 * f64.final_cost);
   }
 }
 

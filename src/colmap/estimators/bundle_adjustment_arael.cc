@@ -42,7 +42,8 @@ namespace {
 
 // The generated interface of one of the model's roots: the problem in f64
 // (BaProblem) or in f32 (BaProblemF32, AraelPrecision::F32; in a build
-// with ARAEL_F32). The two have the same classes.
+// with ARAEL_F32). The two have the same classes. The poses and the
+// points are in f64 in both.
 #define COLMAP_ARAEL_MODEL(NAME, NS, SCALAR, PROBLEM)            \
   struct NAME {                                                  \
     using Scalar = SCALAR;                                       \
@@ -181,33 +182,51 @@ int NumIntrinsicParams(Cam cam) {
   return num;
 }
 
-template <typename Scalar, typename Cam>
-void SetRigPose(Cam cam, const Rigid3d& sensor_from_rig) {
-  cam.set_rot(arael::quatern<Scalar>::from_eigen(
-      Eigen::Quaterniond(sensor_from_rig.rotation()).normalized()));
-  cam.set_t(arael::vect3<Scalar>::from_eigen(
-      Eigen::Vector3d(sensor_from_rig.translation())));
+// Sets a pose of the model, `world_from_rig` of a frame or `rig_from_cam`
+// of a rig camera, from COLMAP's pose, which is its inverse.
+template <typename Transform>
+void SetFromInverse(const Transform a_from_b, const Rigid3d& b_from_a) {
+  const Eigen::Quaterniond rotation =
+      Eigen::Quaterniond(b_from_a.rotation()).normalized().conjugate();
+  a_from_b.set_rotation(arael::quaternd::from_eigen(rotation));
+  a_from_b.set_translation(arael::vect3d::from_eigen(
+      Eigen::Vector3d(rotation * -b_from_a.translation())));
 }
 
-template <typename Cam>
-void GetRigPose(Cam cam, Rigid3d& sensor_from_rig) {
-  sensor_from_rig.rotation() =
-      cam.rot().to_eigen().template cast<double>().normalized();
-  sensor_from_rig.translation() = cam.t().to_eigen().template cast<double>();
+// Writes a pose of the model back to COLMAP's, its inverse. What the solve
+// held keeps its value: the rotation alone, or the whole pose.
+template <typename Transform>
+void GetInverse(const Transform a_from_b, Rigid3d& b_from_a) {
+  if (a_from_b.optimize_rotation()) {
+    b_from_a.rotation() =
+        a_from_b.rotation().to_eigen().normalized().conjugate();
+  }
+  if (a_from_b.optimize_rotation() || a_from_b.optimize_translation()) {
+    b_from_a.translation() =
+        b_from_a.rotation() * -a_from_b.translation().to_eigen();
+  }
 }
 
-template <typename Cam>
-void SetRigPoseOptimize(Cam cam, const bool optimize) {
-  cam.set_rot_optimize(optimize);
-  cam.set_t_optimize(optimize);
+template <typename Transform>
+void SetOptimize(const Transform transform,
+                 const bool rotation,
+                 const bool translation) {
+  transform.set_optimize_rotation(rotation);
+  transform.set_optimize_translation(translation);
+}
+
+// Optimized parameters of a pose, the rotation as three.
+template <typename Transform>
+int NumPoseParams(const Transform transform) {
+  return kRotationDof * transform.optimize_rotation() +
+         3 * transform.optimize_translation();
 }
 
 // Optimized parameters of a rig camera handle: its intrinsics and its
-// rig pose, the rotation as three.
+// rig pose.
 template <typename Cam>
 int NumRigCamParams(Cam cam) {
-  return NumIntrinsicParams(cam) + kRotationDof * cam.rot_optimize() +
-         3 * cam.t_optimize();
+  return NumIntrinsicParams(cam) + NumPoseParams(cam.rig_from_cam());
 }
 
 // What the solver's observer counts of a solve's damped attempts, and
@@ -803,9 +822,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
       switch (THROW_CHECK_NOTNULL(options_.arael)->gauge) {
         case AraelGauge::FREE:
           break;
-        case AraelGauge::TWO_CAMS_FROM_WORLD:
-          FixGaugeWithTwoCamsFromWorld();
-          break;
         case AraelGauge::THREE_POINTS:
           FixGaugeWithThreePoints();
           break;
@@ -1197,8 +1213,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
     // that rig, written back after the solve.
     rig_t rig_id = kInvalidRigId;
     sensor_t sensor_id;
-    // Whether that rig pose is a parameter of the problem.
-    bool variable_rig_pose = false;
 
     bool IsRig() const { return rig; }
   };
@@ -1224,9 +1238,10 @@ class AraelBundleAdjuster : public BundleAdjuster {
       slot.index = problem_.rig_cams().size();
       auto cam = problem_.rig_cams().push();
       SetIntrinsics(cam, camera);
-      SetRigPose<Scalar>(
-          cam, image.FramePtr()->RigPtr()->SensorFromRig(slot.sensor_id));
-      SetRigPoseOptimize(cam, false);
+      SetFromInverse(
+          cam.rig_from_cam(),
+          image.FramePtr()->RigPtr()->SensorFromRig(slot.sensor_id));
+      SetOptimize(cam.rig_from_cam(), false, false);
     } else {
       slot.index = problem_.cams().size();
       SetIntrinsics(problem_.cams().push(), camera);
@@ -1243,7 +1258,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
       slot.index = static_cast<uint32_t>(point_ids_.size());
       slot.track_length = static_cast<uint32_t>(point3D.track.Length());
       point_ids_.push_back(point3D_id);
-      point_pos_.push_back(arael::vect3<Scalar>::from_eigen(point3D.xyz));
+      point_pos_.push_back(arael::vect3d::from_eigen(point3D.xyz));
     }
     return slot.index;
   }
@@ -1253,15 +1268,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
   uint32_t AddPose(const Rigid3d& rig_from_world) {
     const uint32_t index = problem_.poses().size();
     typename M::Pose pose = problem_.poses().push();
-    pose.set_rot(arael::quatern<Scalar>::from_eigen(
-        Eigen::Quaterniond(rig_from_world.rotation()).normalized()));
-    pose.set_tx(rig_from_world.translation().x());
-    pose.set_ty(rig_from_world.translation().y());
-    pose.set_tz(rig_from_world.translation().z());
-    pose.set_rot_optimize(true);
-    pose.set_tx_optimize(true);
-    pose.set_ty_optimize(true);
-    pose.set_tz_optimize(true);
+    SetFromInverse(pose.world_from_rig(), rig_from_world);
+    SetOptimize(pose.world_from_rig(), true, true);
     return index;
   }
 
@@ -1350,7 +1358,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
     std::vector<PendingFixed>().swap(pending_fixed_);
     std::vector<uint32_t>().swap(obs_point_);
     std::vector<arael::vect2<Scalar>>().swap(obs_px_);
-    std::vector<arael::vect3<Scalar>>().swap(point_pos_);
+    std::vector<arael::vect3d>().swap(point_pos_);
   }
 
   void AddImage(const image_t image_id) {
@@ -1508,10 +1516,10 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
   }
 
-  void SetRigPoseVariable(CameraSlot& slot, const bool variable) {
+  void SetRigPoseVariable(const CameraSlot& slot, const bool variable) {
     THROW_CHECK(slot.IsRig());
-    slot.variable_rig_pose = variable;
-    SetRigPoseOptimize(problem_.rig_cams()[slot.index], variable);
+    SetOptimize(
+        problem_.rig_cams()[slot.index].rig_from_cam(), variable, variable);
   }
 
   void ParameterizeRigsAndFrames() {
@@ -1537,11 +1545,9 @@ class AraelBundleAdjuster : public BundleAdjuster {
             !config_.HasConstantRigFromWorldPose(image.FrameId());
         typename M::Pose pose =
             problem_.poses()[frame_poses_.at(image.FrameId())];
-        pose.set_rot_optimize(variable &&
-                              !options_.constant_rig_from_world_rotation);
-        pose.set_tx_optimize(variable);
-        pose.set_ty_optimize(variable);
-        pose.set_tz_optimize(variable);
+        SetOptimize(pose.world_from_rig(),
+                    variable && !options_.constant_rig_from_world_rotation,
+                    variable);
       }
     }
 
@@ -1582,41 +1588,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
     THROW_CHECK(problem_.points().set_pos_optimize(0, variable.get(), np));
   }
 
-  bool IsVariablePose(const frame_t frame_id) const {
-    return options_.refine_rig_from_world &&
-           !config_.HasConstantRigFromWorldPose(frame_id);
-  }
-
-  // A sensor whose pose within the rig is not a parameter: the
-  // reference sensor, or one held constant.
-  bool IsParameterizedConstSensor(const Image& image) const {
-    return image.IsRefInFrame() ||
-           !cameras_.at(image.CameraId()).variable_rig_pose;
-  }
-
-  void FreezePose(const frame_t frame_id) {
-    typename M::Pose pose = problem_.poses()[frame_poses_.at(frame_id)];
-    pose.set_rot_optimize(false);
-    pose.set_tx_optimize(false);
-    pose.set_ty_optimize(false);
-    pose.set_tz_optimize(false);
-  }
-
-  void FreezePoseTranslationCoord(const frame_t frame_id, const int coord) {
-    typename M::Pose pose = problem_.poses()[frame_poses_.at(frame_id)];
-    switch (coord) {
-      case 0:
-        pose.set_tx_optimize(false);
-        break;
-      case 1:
-        pose.set_ty_optimize(false);
-        break;
-      default:
-        pose.set_tz_optimize(false);
-        break;
-    }
-  }
-
   // Adds the problem's constant points to `fixed_gauge` and returns
   // whether three of them span three dimensions, which holds the gauge.
   bool ConstantPointsHoldGauge(FixedGaugeWithThreePoints* fixed_gauge) {
@@ -1629,77 +1600,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
       }
     }
     return false;
-  }
-
-  // Holds the gauge with two frames: the pose of the first and one
-  // translation coordinate of the second are held constant. Frames the
-  // config holds constant count. Nothing is held where three constant
-  // points hold the gauge already; without two frames, three points hold
-  // it.
-  void FixGaugeWithTwoCamsFromWorld() {
-    if (!options_.refine_rig_from_world) {
-      return;
-    }
-    FixedGaugeWithThreePoints constant_points;
-    if (ConstantPointsHoldGauge(&constant_points)) {
-      return;
-    }
-
-    const Image* image1 = nullptr;
-    const Image* image2 = nullptr;
-
-    // First, search through the already fixed cameras in the problem.
-    for (const image_t image_id : parameterized_image_ids_) {
-      const Image& image = reconstruction_.Image(image_id);
-      if (config_.HasConstantRigFromWorldPose(image.FrameId()) &&
-          IsParameterizedConstSensor(image)) {
-        if (image1 == nullptr) {
-          image1 = &image;
-        } else if (image1->FrameId() != image.FrameId()) {
-          // Two frames are already fixed.
-          return;
-        }
-      }
-    }
-
-    // Otherwise, search through the variable cameras in the problem.
-    int frame2_from_world_fixed_dim = 0;
-    for (const image_t image_id : parameterized_image_ids_) {
-      const Image& image = reconstruction_.Image(image_id);
-      if (image1 == nullptr && IsParameterizedConstSensor(image)) {
-        image1 = &image;
-      } else if (image1 != nullptr && image1->FrameId() != image.FrameId() &&
-                 IsParameterizedConstSensor(image) &&
-                 IsVariablePose(image.FrameId())) {
-        // Fix the largest baseline coordinate; a negligible baseline
-        // does not constrain the scale.
-        const Eigen::Vector3d baseline =
-            (image1->FramePtr()->RigFromWorld() *
-             Inverse(image.FramePtr()->RigFromWorld()))
-                .translation();
-        Eigen::Index max_coeff_idx = 0;
-        if (baseline.cwiseAbs().maxCoeff(&max_coeff_idx) > 1e-9) {
-          image2 = &image;
-          frame2_from_world_fixed_dim = static_cast<int>(max_coeff_idx);
-          break;
-        }
-      }
-    }
-
-    if (image1 == nullptr || image2 == nullptr) {
-      VLOG(2) << "No two frames to fix the gauge with; fixing it with "
-                 "three points.";
-      FixGaugeWithThreePoints();
-      return;
-    }
-
-    if (!config_.HasConstantRigFromWorldPose(image1->FrameId())) {
-      FreezePose(image1->FrameId());
-    }
-    if (!config_.HasConstantRigFromWorldPose(image2->FrameId())) {
-      FreezePoseTranslationCoord(image2->FrameId(),
-                                 frame2_from_world_fixed_dim);
-    }
   }
 
   // Holds the gauge with three points that span three dimensions; the
@@ -1780,8 +1680,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
     }
 
     for (auto pose : problem_.poses()) {
-      const int num = kRotationDof * pose.rot_optimize() + pose.tx_optimize() +
-                      pose.ty_optimize() + pose.tz_optimize();
+      const int num = NumPoseParams(pose.world_from_rig());
       *num_parameters += num;
       const bool pose_variable = num > 0;
       CountImageResiduals(pose.images(),
@@ -1834,15 +1733,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
   // parameter keeps the reconstruction's value.
   void WriteBack() {
     for (const auto& [frame_id, index] : frame_poses_) {
-      typename M::Pose pose = problem_.poses()[index];
-      Rigid3d& rig_from_world = reconstruction_.Frame(frame_id).RigFromWorld();
-      if (pose.rot_optimize()) {
-        rig_from_world.rotation() =
-            pose.rot().to_eigen().template cast<double>().normalized();
-      }
-      if (pose.tx_optimize()) rig_from_world.translation().x() = pose.tx();
-      if (pose.ty_optimize()) rig_from_world.translation().y() = pose.ty();
-      if (pose.tz_optimize()) rig_from_world.translation().z() = pose.tz();
+      GetInverse(problem_.poses()[index].world_from_rig(),
+                 reconstruction_.Frame(frame_id).RigFromWorld());
     }
 
     for (const auto& [camera_id, slot] : cameras_) {
@@ -1852,11 +1744,9 @@ class AraelBundleAdjuster : public BundleAdjuster {
         if (NumIntrinsicParams(cam) > 0) {
           GetIntrinsics(cam, camera);
         }
-        if (cam.rot_optimize() || cam.t_optimize()) {
-          GetRigPose(
-              cam,
-              reconstruction_.Rig(slot.rig_id).SensorFromRig(slot.sensor_id));
-        }
+        GetInverse(
+            cam.rig_from_cam(),
+            reconstruction_.Rig(slot.rig_id).SensorFromRig(slot.sensor_id));
       } else {
         auto cam = problem_.cams()[slot.index];
         if (NumIntrinsicParams(cam) > 0) {
@@ -1867,14 +1757,13 @@ class AraelBundleAdjuster : public BundleAdjuster {
 
     // The points' positions and flags, read in one call each.
     const auto np = static_cast<uint32_t>(point_ids_.size());
-    std::vector<arael::vect3<Scalar>> pos(np);
+    std::vector<arael::vect3d> pos(np);
     std::unique_ptr<bool[]> variable(new bool[np]());
     THROW_CHECK(problem_.points().get_pos(0, pos.data(), np));
     THROW_CHECK(problem_.points().get_pos_optimize(0, variable.get(), np));
     for (uint32_t i = 0; i < np; ++i) {
       if (variable[i]) {
-        reconstruction_.Point3D(point_ids_[i]).xyz =
-            pos[i].to_eigen().template cast<double>();
+        reconstruction_.Point3D(point_ids_[i]).xyz = pos[i].to_eigen();
       }
     }
   }
@@ -1918,7 +1807,7 @@ class AraelBundleAdjuster : public BundleAdjuster {
   std::vector<PendingFixed> pending_fixed_;
   std::vector<uint32_t> obs_point_;
   std::vector<arael::vect2<Scalar>> obs_px_;
-  std::vector<arael::vect3<Scalar>> point_pos_;
+  std::vector<arael::vect3d> point_pos_;
 };
 
 }  // namespace
@@ -2093,9 +1982,9 @@ AraelPrecision ResolveAraelPrecision(
       precision != AraelPrecision::F32) {
     return precision;
   }
-  // The box Reconstruction::Normalize scales by. At ten times its size from
-  // the origin f32 still ends at the f64 result; at a hundred times the
-  // reprojection errors begin to grow.
+  // The box Reconstruction::Normalize scales by. The poses of constant images
+  // and the prior positions are in f32, which rounds them too coarsely far
+  // from the origin.
   constexpr double kMaxOffsetInExtents = 10.0;
   const Eigen::AlignedBox3d box =
       reconstruction.ComputeBoundingBox(/*min_percentile=*/0.1,

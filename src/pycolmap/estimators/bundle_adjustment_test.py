@@ -234,8 +234,8 @@ def test_arael_ba_options_default_init() -> None:
     assert options.gauge == pycolmap.AraelGauge.FREE
     assert options.lambda_floor == -1.0
     assert options.patience == -1
-    options.gauge = pycolmap.AraelGauge.TWO_CAMS_FROM_WORLD
-    assert options.gauge == pycolmap.AraelGauge.TWO_CAMS_FROM_WORLD
+    options.gauge = pycolmap.AraelGauge.THREE_POINTS
+    assert options.gauge == pycolmap.AraelGauge.THREE_POINTS
     pipeline = pycolmap.IncrementalPipelineOptions()
     assert pipeline.ba_local_gauge == pycolmap.AraelGauge.THREE_POINTS
     options = pycolmap.AraelBundleAdjustmentOptions()

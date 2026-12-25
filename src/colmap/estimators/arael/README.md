@@ -140,7 +140,7 @@ The backend's options:
 | `BundleAdjustmentArael.preset` | `WELL_CONDITIONED` | arael's damping and termination preset (`DEFAULTS`, `CONSERVATIVE`, `WELL_CONDITIONED`, `ILL_CONDITIONED`) |
 | `BundleAdjustmentArael.driver` | `NIELSEN` | the damping schedule: the gain-ratio driver, or the preset's own fixed ladder (`PRESET`) |
 | `BundleAdjustmentArael.initial_lambda` | preset's | initial damping |
-| `BundleAdjustmentArael.gauge` | `FREE` | how the gauge is held: not at all (`FREE`, as in the Ceres backend), one frame's pose and one translation coordinate of a second held constant (`TWO_CAMS_FROM_WORLD`), or three points held constant (`THREE_POINTS`). The mapper's local bundle adjustment uses `Mapper.ba_local_gauge` |
+| `BundleAdjustmentArael.gauge` | `FREE` | how the gauge is held: not at all (`FREE`, as in the Ceres backend), or by three points held constant (`THREE_POINTS`). The mapper's local bundle adjustment uses `Mapper.ba_local_gauge` |
 | `BundleAdjustmentArael.lambda_floor` | preset's | the damping the solve never goes below; with a free gauge, which needs one, the Ceres backend's 1e-8, and 1e-5 for the single-precision model |
 | `BundleAdjustmentArael.max_num_iterations` | 100 | iteration cap; the mapper passes its own local and global caps |
 | `BundleAdjustmentArael.rel_precision` | 1e-6 | relative cost decrease below which an accepted step counts as small |
@@ -292,16 +292,17 @@ loop, f32 factor, f32 system`.
 ### Precision
 
 `BundleAdjustmentArael.precision F32` solves with a single-precision
-model: the parameters, the data and the derivatives are in f32, and each
-residual's value is computed in f64. It halves the model's memory, and a
-GPU assembles, reduces and factorizes in f32. The result has the precision
-of f32 parameters.
+model: the intrinsics, the data and the Hessian are in f32. The poses and the
+points are kept in f64, and the residuals that read them are computed in f64
+with their derivatives. It takes less memory, and a GPU reduces and
+factorizes in f32.
 
 `AUTO`, the default, is `F32` for a solve on a GPU and `F64` on the host.
 On a GPU it is `F64` when:
 
 - the scene lies more than ten times its size from the origin, as with
-  map coordinates, which f32 rounds too coarsely. The mappers centre
+  map coordinates: the poses of constant images and the prior positions
+  are in f32, which rounds them too coarsely there. The mappers centre
   their models, except the incremental mapper with position priors;
   `bundle_adjuster` and `point_triangulator` solve in the coordinates
   they are given;

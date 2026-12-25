@@ -140,10 +140,10 @@ void GetIntrinsics(Cam cam, Camera& camera) {
 // so check the stored quaternions, including their normalization.
 template <typename Problem>
 bool HasFiniteAraelParameters(Problem& problem) {
-  const auto valid_rotation = [](const auto& rotation) {
-    const double norm =
-        rotation.to_eigen().template cast<double>().squaredNorm();
-    return std::isfinite(norm) && norm > 0;
+  const auto valid_transform = [](const auto& transform) {
+    const double norm = transform.rotation().to_eigen().squaredNorm();
+    return std::isfinite(norm) && norm > 0 &&
+           transform.translation().to_eigen().allFinite();
   };
   const auto finite_intrinsics = [](const auto& cam) {
     if (!std::isfinite(cam.fx()) || !std::isfinite(cam.fy()) ||
@@ -160,9 +160,7 @@ bool HasFiniteAraelParameters(Problem& problem) {
 
   auto poses = problem.poses();
   for (uint32_t i = 0, n = poses.size(); i < n; ++i) {
-    const auto pose = poses[i];
-    if (!valid_rotation(pose.rot()) || !std::isfinite(pose.tx()) ||
-        !std::isfinite(pose.ty()) || !std::isfinite(pose.tz())) {
+    if (!valid_transform(poses[i].world_from_rig())) {
       return false;
     }
   }
@@ -175,8 +173,7 @@ bool HasFiniteAraelParameters(Problem& problem) {
   auto rig_cams = problem.rig_cams();
   for (uint32_t i = 0, n = rig_cams.size(); i < n; ++i) {
     const auto cam = rig_cams[i];
-    if (!finite_intrinsics(cam) || !valid_rotation(cam.rot()) ||
-        !cam.t().to_eigen().allFinite()) {
+    if (!finite_intrinsics(cam) || !valid_transform(cam.rig_from_cam())) {
       return false;
     }
   }

@@ -51,7 +51,9 @@ mod probe {
         LambdaDriver, LambdaState, LambdaStep, LmConfig, LmProblem, LmStatus, RootProblem, SparseFaer,
         SparseFaerOptions,
     };
+    use arael::quatern::quatern;
     use arael::utils::Float;
+    use arael::vect::vect3;
     use colmap_arael::{BaProblem, BaProblemF32};
     use serde_json::Value;
 
@@ -156,9 +158,12 @@ mod probe {
                     if c["e0"]["optimize"].as_bool() == Some(true) { k.push(num(&c["e0"]["value"])); }
                 }
                 for pose in j["poses"]["inner"].as_array().unwrap() {
-                    let r = &pose["rot"]["value"];
-                    q.push([num(&r["t"]), num(&r["v"]["x"]), num(&r["v"]["y"]), num(&r["v"]["z"])]);
-                    t.push([num(&pose["tx"]["value"]), num(&pose["ty"]["value"]), num(&pose["tz"]["value"])]);
+                    // World-to-rig, the inverse of the model's pose.
+                    let (r, c) = (&pose["world_from_rig"]["rotation"], &pose["world_from_rig"]["translation"]);
+                    let inverse = quatern::new(num(&r["t"]), vect3::new(-num(&r["v"]["x"]), -num(&r["v"]["y"]), -num(&r["v"]["z"])));
+                    let moved = inverse.rotation_matrix() * vect3::new(-num(&c["x"]), -num(&c["y"]), -num(&c["z"]));
+                    q.push([inverse.t, inverse.v.x, inverse.v.y, inverse.v.z]);
+                    t.push([moved.x, moved.y, moved.z]);
                 }
                 for pt in j["points"]["inner"].as_array().unwrap() {
                     let v = &pt["pos"]["value"];

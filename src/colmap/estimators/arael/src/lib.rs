@@ -57,21 +57,22 @@
 //! no focal length or principal point: its image width and height sit
 //! in `e0` and `e1`, never optimized.
 //!
-//! Poses are stored in COLMAP's direction: a frame pose takes a world
-//! point into rig coordinates, a camera's rig pose takes a rig point
-//! into camera coordinates. The rotation retracts as Ceres'
-//! EigenQuaternionManifold does; the translation is additive, three
-//! scalar Params so COLMAP's TWO_CAMS_FROM_WORLD gauge can freeze one
-//! axis.
+//! Poses are stored as the inverses of COLMAP's: a frame pose is the rig
+//! in the world (`world_from_rig`), a camera's rig pose the camera in its
+//! rig (`rig_from_cam`). The translation is then the position, and a
+//! rotation step turns the rig in place instead of about the world's
+//! origin. The adapter converts. Pose refinement keeps COLMAP's
+//! direction.
 //!
 //! Hessian tiles: the (pose, cam) tile of an image is shared by all
 //! its observations and lives on the image; the point tiles are one
 //! per observation, they are the Schur W blocks.
 
 use arael::matrix::matrix3;
-use arael::model::{CrossBlock, Param, QuaternionParam, SelfBlock, VarCrossBlock, VarSelfBlock};
+use arael::model::{CrossBlock, Param, QuaternionParam, RecenteredParam, SelfBlock, VarCrossBlock, VarSelfBlock};
 use arael::refs::{self, Ref};
 use arael::sym::{matrix3sym, vect2sym, vect3sym, E};
+use arael::transform::TransformParam;
 use arael::utils::Float;
 use arael::vect::{vect2, vect3};
 
@@ -93,10 +94,11 @@ fn colmap_loss(kind: E, s: E, k2: E) -> E {
 // Projection pieces
 // ---------------------------------------------------------------------------
 
-/// A world point `x` in a frame's rig coordinates: the frame rotation
-/// `rot`, then its translation held as three scalars.
+/// A world point `x` in camera coordinates, for pose refinement: the
+/// world-to-camera rotation `rot`, then the translation held as three
+/// scalars.
 #[arael::function]
-fn in_rig(rot: matrix3sym, tx: E, ty: E, tz: E, x: vect3sym) -> vect3sym {
+fn in_camera(rot: matrix3sym, tx: E, ty: E, tz: E, x: vect3sym) -> vect3sym {
     let r = rot * x;
     vect3sym::from_components(r.x + tx, r.y + ty, r.z + tz)
 }
@@ -373,16 +375,13 @@ fn project(p: vect3sym, model: E, check: E, fx: E, fy: E, pp: vect2sym,
 // Entities
 // ---------------------------------------------------------------------------
 
-/// A frame: the rig's pose at one capture instant (world-to-rig) and
-/// the images taken at it, one per camera. Freeze one translation
-/// axis by clearing that axis' `Param`.
+/// A frame: the rig's pose at one capture instant and the images taken
+/// at it, one per camera.
 #[arael::model]
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Pose<T: Float> {
-    pub rot: QuaternionParam<T>,
-    pub tx: Param<T>,
-    pub ty: Param<T>,
-    pub tz: Param<T>,
+    /// The rig in the world: rig coordinates to world coordinates.
+    pub world_from_rig: TransformParam<f64>,
     pub images: std::vec::Vec<Image<T>>,
     pub rig_images: std::vec::Vec<RigImage<T>>,
     /// The position prior of the frame's reference camera, if any.
@@ -395,7 +394,7 @@ pub struct Pose<T: Float> {
 #[arael::model]
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Point<T: Float> {
-    pub pos: Param<vect3<T>>,
+    pub pos: RecenteredParam<vect3<f64>>,
     #[serde(skip)]
     pub hb: SelfBlock<Point<T>, T>,
 }
@@ -444,8 +443,8 @@ pub struct Cam<T: Float> {
     pub hb: VarSelfBlock<Cam<T>, T>,
 }
 
-/// A camera with a pose within its rig (rig-to-camera): the fields of
-/// [`Cam`], then the pose.
+/// A camera with a pose within its rig: the fields of [`Cam`], then the
+/// pose.
 #[arael::model]
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct RigCam<T: Float> {
@@ -466,8 +465,8 @@ pub struct RigCam<T: Float> {
     pub e10: Param<T>,
     pub e11: Param<T>,
     pub pp: Param<vect2<T>>,
-    pub rot: QuaternionParam<T>,
-    pub t: Param<vect3<T>>,
+    /// The camera in its rig: camera coordinates to rig coordinates.
+    pub rig_from_cam: TransformParam<f64>,
     #[serde(skip)]
     pub hb: VarSelfBlock<RigCam<T>, T>,
 }
@@ -503,7 +502,7 @@ pub struct Image<T: Float> {
 #[arael(constraint([hb_point_pose, hb_point_cam, parent.hb_pose_cam],
     parent = image, parent.parent = pose, name = "pixel",
     loss = |s| root.w * colmap_loss(root.loss, s, root.k2), {
-    project(in_rig(pose.rot.rotation_matrix(), pose.tx, pose.ty, pose.tz, point.pos),
+    project(pose.world_from_rig.inv() * point.pos,
         image.cam.model, image.cam.check, image.cam.fx, image.cam.fy, image.cam.pp,
         image.cam.e0, image.cam.e1, image.cam.e2, image.cam.e3, image.cam.e4, image.cam.e5,
         image.cam.e6, image.cam.e7, image.cam.e8, image.cam.e9, image.cam.e10, image.cam.e11,
@@ -536,8 +535,8 @@ pub struct RigImage<T: Float> {
 #[arael(constraint([hb_point_pose, hb_point_cam, parent.hb_pose_cam],
     parent = image, parent.parent = pose, name = "pixel",
     loss = |s| root.w * colmap_loss(root.loss, s, root.k2), {
-    let p_rig = in_rig(pose.rot.rotation_matrix(), pose.tx, pose.ty, pose.tz, point.pos);
-    project(image.cam.rot.rotation_matrix() * p_rig + image.cam.t,
+    let p_rig = pose.world_from_rig.inv() * point.pos;
+    project(image.cam.rig_from_cam.inv() * p_rig,
         image.cam.model, image.cam.check, image.cam.fx, image.cam.fy, image.cam.pp,
         image.cam.e0, image.cam.e1, image.cam.e2, image.cam.e3, image.cam.e4, image.cam.e5,
         image.cam.e6, image.cam.e7, image.cam.e8, image.cam.e9, image.cam.e10, image.cam.e11,
@@ -628,13 +627,12 @@ pub struct RigFixedObservation<T: Float> {
 // ---------------------------------------------------------------------------
 
 /// The position prior of a frame's reference camera, whose centre is
-/// the frame's: `-R^T t` of its world-to-rig pose.
+/// the rig's position.
 #[arael::model]
 #[arael(constraint(parent.hb, name = "prior",
     loss = |s| colmap_loss(root.prior_loss, s, root.prior_k2), {
-    let t = vect3sym::from_components(pose.tx, pose.ty, pose.tz);
     let r = positionprior.sqrt_info
-        * (positionprior.prior + pose.rot.rotation_matrix().transpose() * t);
+        * (positionprior.prior - pose.world_from_rig.translation);
     [with_wide(r.x), with_wide(r.y), with_wide(r.z)]
 }))]
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -643,17 +641,13 @@ pub struct PositionPrior<T: Float> {
     pub sqrt_info: matrix3<T>,
 }
 
-/// The position prior of a rig camera in one frame, whose centre goes
-/// through its rig pose: `-R^T (t + Rc^T tc)`, with `(R, t)` the
-/// frame's world-to-rig pose and `(Rc, tc)` the camera's rig-to-camera
-/// pose.
+/// The position prior of a rig camera in one frame, whose centre is the
+/// camera's position in the rig, taken to the world.
 #[arael::model]
 #[arael(constraint(hb, name = "prior",
     loss = |s| colmap_loss(root.prior_loss, s, root.prior_k2), {
-    let t = vect3sym::from_components(pose.tx, pose.ty, pose.tz);
-    let t_rig = t + cam.rot.rotation_matrix().transpose() * cam.t;
     let r = rigpositionprior.sqrt_info
-        * (rigpositionprior.prior + pose.rot.rotation_matrix().transpose() * t_rig);
+        * (rigpositionprior.prior - pose.world_from_rig * cam.rig_from_cam.translation);
     [with_wide(r.x), with_wide(r.y), with_wide(r.z)]
 }))]
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -698,11 +692,11 @@ pub struct BaProblem {
     pub prior_k2: f64,
 }
 
-/// [`BaProblem`] in single precision: the parameters, the data and the
-/// derivatives in f32, each residual's value computed in f64. It takes
-/// half the memory, and a GPU runs its assembly, reduction and
-/// factorization in f32 arithmetic. The result has the precision of f32
-/// parameters. Built with the crate's `f32` feature only: a second root
+/// [`BaProblem`] in single precision: the intrinsics, the data and the
+/// Hessian in f32. The poses and the points are kept in f64, and the residuals
+/// that read them are computed in f64 with their derivatives. It takes less
+/// memory, and a GPU runs its reduction and factorization in f32
+/// arithmetic. Built with the crate's `f32` feature only: a second root
 /// costs a second expansion of the model at compile time.
 #[cfg(feature = "f32")]
 #[arael::model]
@@ -769,8 +763,8 @@ pub struct PoseView<T: Float> {
 #[arael::model]
 #[arael(constraint(parent.hb, name = "pixel",
     loss = |s| loss_cauchy(s, root.k2), {
-    project(in_rig(poseview.rot.rotation_matrix(), poseview.tx, poseview.ty, poseview.tz,
-                   poseobservation.point),
+    project(in_camera(poseview.rot.rotation_matrix(), poseview.tx, poseview.ty, poseview.tz,
+                      poseobservation.point),
         poseview.model, poseview.check, poseview.fx, poseview.fy, poseview.pp,
         poseview.e0, poseview.e1, poseview.e2, poseview.e3, poseview.e4, poseview.e5,
         poseview.e6, poseview.e7, poseview.e8, poseview.e9, poseview.e10, poseview.e11,

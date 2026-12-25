@@ -335,8 +335,8 @@ bool ba_problem_f32_image_obs_set_point_n(Image*, uint32_t, const uint32_t*, uin
 bool ba_problem_f32_image_obs_get_point_n(const Image*, uint32_t, uint32_t*, uint32_t, int64_t);
 bool ba_problem_f32_image_obs_set_px_n(Image*, uint32_t, const float*, uint32_t, int64_t);
 bool ba_problem_f32_image_obs_get_px_n(const Image*, uint32_t, float*, uint32_t, int64_t);
-vect3f ba_problem_f32_point_pos(const Point*);
-void ba_problem_f32_point_set_pos(Point*, vect3f);
+vect3d ba_problem_f32_point_pos(const Point*);
+void ba_problem_f32_point_set_pos(Point*, vect3d);
 bool ba_problem_f32_point_pos_optimize(const Point*);
 void ba_problem_f32_point_pos_set_optimize(Point*, bool);
 vect3f ba_problem_f32_position_prior_prior(const PositionPrior*);
@@ -407,14 +407,14 @@ vect2f ba_problem_f32_rig_cam_pp(const RigCam*);
 void ba_problem_f32_rig_cam_set_pp(RigCam*, vect2f);
 bool ba_problem_f32_rig_cam_pp_optimize(const RigCam*);
 void ba_problem_f32_rig_cam_pp_set_optimize(RigCam*, bool);
-quaternf ba_problem_f32_rig_cam_rot(const RigCam*);
-void ba_problem_f32_rig_cam_set_rot(RigCam*, quaternf);
-bool ba_problem_f32_rig_cam_rot_optimize(const RigCam*);
-void ba_problem_f32_rig_cam_rot_set_optimize(RigCam*, bool);
-vect3f ba_problem_f32_rig_cam_t(const RigCam*);
-void ba_problem_f32_rig_cam_set_t(RigCam*, vect3f);
-bool ba_problem_f32_rig_cam_t_optimize(const RigCam*);
-void ba_problem_f32_rig_cam_t_set_optimize(RigCam*, bool);
+vect3d ba_problem_f32_rig_cam_rig_from_cam_translation(const RigCam*);
+void ba_problem_f32_rig_cam_rig_from_cam_set_translation(RigCam*, vect3d);
+quaternd ba_problem_f32_rig_cam_rig_from_cam_rotation(const RigCam*);
+void ba_problem_f32_rig_cam_rig_from_cam_set_rotation(RigCam*, quaternd);
+bool ba_problem_f32_rig_cam_rig_from_cam_optimize_translation(const RigCam*);
+void ba_problem_f32_rig_cam_rig_from_cam_set_optimize_translation(RigCam*, bool);
+bool ba_problem_f32_rig_cam_rig_from_cam_optimize_rotation(const RigCam*);
+void ba_problem_f32_rig_cam_rig_from_cam_set_optimize_rotation(RigCam*, bool);
 uint32_t ba_problem_f32_rig_fixed_observation_point(const RigFixedObservation*);
 void ba_problem_f32_rig_fixed_observation_set_point(RigFixedObservation*, uint32_t);
 vect2f ba_problem_f32_rig_fixed_observation_px(const RigFixedObservation*);
@@ -455,22 +455,14 @@ bool ba_problem_f32_rig_image_obs_set_point_n(RigImage*, uint32_t, const uint32_
 bool ba_problem_f32_rig_image_obs_get_point_n(const RigImage*, uint32_t, uint32_t*, uint32_t, int64_t);
 bool ba_problem_f32_rig_image_obs_set_px_n(RigImage*, uint32_t, const float*, uint32_t, int64_t);
 bool ba_problem_f32_rig_image_obs_get_px_n(const RigImage*, uint32_t, float*, uint32_t, int64_t);
-quaternf ba_problem_f32_pose_rot(const Pose*);
-void ba_problem_f32_pose_set_rot(Pose*, quaternf);
-bool ba_problem_f32_pose_rot_optimize(const Pose*);
-void ba_problem_f32_pose_rot_set_optimize(Pose*, bool);
-float ba_problem_f32_pose_tx(const Pose*);
-void ba_problem_f32_pose_set_tx(Pose*, float);
-bool ba_problem_f32_pose_tx_optimize(const Pose*);
-void ba_problem_f32_pose_tx_set_optimize(Pose*, bool);
-float ba_problem_f32_pose_ty(const Pose*);
-void ba_problem_f32_pose_set_ty(Pose*, float);
-bool ba_problem_f32_pose_ty_optimize(const Pose*);
-void ba_problem_f32_pose_ty_set_optimize(Pose*, bool);
-float ba_problem_f32_pose_tz(const Pose*);
-void ba_problem_f32_pose_set_tz(Pose*, float);
-bool ba_problem_f32_pose_tz_optimize(const Pose*);
-void ba_problem_f32_pose_tz_set_optimize(Pose*, bool);
+vect3d ba_problem_f32_pose_world_from_rig_translation(const Pose*);
+void ba_problem_f32_pose_world_from_rig_set_translation(Pose*, vect3d);
+quaternd ba_problem_f32_pose_world_from_rig_rotation(const Pose*);
+void ba_problem_f32_pose_world_from_rig_set_rotation(Pose*, quaternd);
+bool ba_problem_f32_pose_world_from_rig_optimize_translation(const Pose*);
+void ba_problem_f32_pose_world_from_rig_set_optimize_translation(Pose*, bool);
+bool ba_problem_f32_pose_world_from_rig_optimize_rotation(const Pose*);
+void ba_problem_f32_pose_world_from_rig_set_optimize_rotation(Pose*, bool);
 uint32_t ba_problem_f32_pose_images_len(const Pose*);
 void ba_problem_f32_pose_images_reserve(Pose*, uint32_t);
 Image* ba_problem_f32_pose_images_push(Pose*);
@@ -551,22 +543,14 @@ Pose* ba_problem_f32_poses_get(BaProblemF32*, uint32_t);
 bool ba_problem_f32_poses_contains(const BaProblemF32*, uint32_t);
 Pose* ba_problem_f32_poses_try_get(BaProblemF32*, uint32_t);
 uint32_t ba_problem_f32_poses_push_n(BaProblemF32*, const uint64_t*, uint32_t);
-bool ba_problem_f32_poses_set_rot_n(BaProblemF32*, uint32_t, const float*, uint32_t, int64_t);
-bool ba_problem_f32_poses_get_rot_n(const BaProblemF32*, uint32_t, float*, uint32_t, int64_t);
-bool ba_problem_f32_poses_set_rot_optimize_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_poses_get_rot_optimize_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_poses_set_tx_n(BaProblemF32*, uint32_t, const float*, uint32_t, int64_t);
-bool ba_problem_f32_poses_get_tx_n(const BaProblemF32*, uint32_t, float*, uint32_t, int64_t);
-bool ba_problem_f32_poses_set_tx_optimize_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_poses_get_tx_optimize_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_poses_set_ty_n(BaProblemF32*, uint32_t, const float*, uint32_t, int64_t);
-bool ba_problem_f32_poses_get_ty_n(const BaProblemF32*, uint32_t, float*, uint32_t, int64_t);
-bool ba_problem_f32_poses_set_ty_optimize_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_poses_get_ty_optimize_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_poses_set_tz_n(BaProblemF32*, uint32_t, const float*, uint32_t, int64_t);
-bool ba_problem_f32_poses_get_tz_n(const BaProblemF32*, uint32_t, float*, uint32_t, int64_t);
-bool ba_problem_f32_poses_set_tz_optimize_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_poses_get_tz_optimize_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_f32_poses_set_world_from_rig_translation_n(BaProblemF32*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_f32_poses_get_world_from_rig_translation_n(const BaProblemF32*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_f32_poses_set_world_from_rig_rotation_n(BaProblemF32*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_f32_poses_get_world_from_rig_rotation_n(const BaProblemF32*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_f32_poses_set_world_from_rig_optimize_translation_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_f32_poses_get_world_from_rig_optimize_translation_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_f32_poses_set_world_from_rig_optimize_rotation_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_f32_poses_get_world_from_rig_optimize_rotation_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
 bool ba_problem_f32_poses_get_refs_n(const BaProblemF32*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_f32_points_len(const BaProblemF32*);
 void ba_problem_f32_points_reserve(BaProblemF32*, uint32_t);
@@ -582,8 +566,8 @@ Point* ba_problem_f32_points_get(BaProblemF32*, uint32_t);
 bool ba_problem_f32_points_contains(const BaProblemF32*, uint32_t);
 Point* ba_problem_f32_points_try_get(BaProblemF32*, uint32_t);
 uint32_t ba_problem_f32_points_push_n(BaProblemF32*, const uint64_t*, uint32_t);
-bool ba_problem_f32_points_set_pos_n(BaProblemF32*, uint32_t, const float*, uint32_t, int64_t);
-bool ba_problem_f32_points_get_pos_n(const BaProblemF32*, uint32_t, float*, uint32_t, int64_t);
+bool ba_problem_f32_points_set_pos_n(BaProblemF32*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_f32_points_get_pos_n(const BaProblemF32*, uint32_t, double*, uint32_t, int64_t);
 bool ba_problem_f32_points_set_pos_optimize_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
 bool ba_problem_f32_points_get_pos_optimize_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
 bool ba_problem_f32_points_get_refs_n(const BaProblemF32*, uint32_t, uint32_t*, uint32_t);
@@ -744,14 +728,14 @@ bool ba_problem_f32_rig_cams_set_pp_n(BaProblemF32*, uint32_t, const float*, uin
 bool ba_problem_f32_rig_cams_get_pp_n(const BaProblemF32*, uint32_t, float*, uint32_t, int64_t);
 bool ba_problem_f32_rig_cams_set_pp_optimize_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
 bool ba_problem_f32_rig_cams_get_pp_optimize_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_rig_cams_set_rot_n(BaProblemF32*, uint32_t, const float*, uint32_t, int64_t);
-bool ba_problem_f32_rig_cams_get_rot_n(const BaProblemF32*, uint32_t, float*, uint32_t, int64_t);
-bool ba_problem_f32_rig_cams_set_rot_optimize_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_rig_cams_get_rot_optimize_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_rig_cams_set_t_n(BaProblemF32*, uint32_t, const float*, uint32_t, int64_t);
-bool ba_problem_f32_rig_cams_get_t_n(const BaProblemF32*, uint32_t, float*, uint32_t, int64_t);
-bool ba_problem_f32_rig_cams_set_t_optimize_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
-bool ba_problem_f32_rig_cams_get_t_optimize_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_f32_rig_cams_set_rig_from_cam_translation_n(BaProblemF32*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_f32_rig_cams_get_rig_from_cam_translation_n(const BaProblemF32*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_f32_rig_cams_set_rig_from_cam_rotation_n(BaProblemF32*, uint32_t, const double*, uint32_t, int64_t);
+bool ba_problem_f32_rig_cams_get_rig_from_cam_rotation_n(const BaProblemF32*, uint32_t, double*, uint32_t, int64_t);
+bool ba_problem_f32_rig_cams_set_rig_from_cam_optimize_translation_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_f32_rig_cams_get_rig_from_cam_optimize_translation_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
+bool ba_problem_f32_rig_cams_set_rig_from_cam_optimize_rotation_n(BaProblemF32*, uint32_t, const uint8_t*, uint32_t, int64_t);
+bool ba_problem_f32_rig_cams_get_rig_from_cam_optimize_rotation_n(const BaProblemF32*, uint32_t, uint8_t*, uint32_t, int64_t);
 bool ba_problem_f32_rig_cams_get_refs_n(const BaProblemF32*, uint32_t, uint32_t*, uint32_t);
 uint32_t ba_problem_f32_fixed_images_len(const BaProblemF32*);
 void ba_problem_f32_fixed_images_reserve(BaProblemF32*, uint32_t);
@@ -872,8 +856,8 @@ int32_t ba_problem_f32_session_assemble_covariance_with(BaProblemF32Session*, Ba
 inline void require_abi() {
     static const bool checked = [] {
         const char* actual = ba_problem_f32_arael_abi();
-        if (!actual || std::strcmp(actual, "1:5bf604ae08a1e30efe9342689859aa6f") != 0)
-            throw std::runtime_error(std::string("BaProblemF32 ABI mismatch, expected 1:5bf604ae08a1e30efe9342689859aa6f, got ") +
+        if (!actual || std::strcmp(actual, "1:ec4bc885300b8287dfa8cf1e610ec01d") != 0)
+            throw std::runtime_error(std::string("BaProblemF32 ABI mismatch, expected 1:ec4bc885300b8287dfa8cf1e610ec01d, got ") +
                                      (actual ? actual : "null") +
                                      ". Regenerate the bindings and rebuild the library and client.");
         return true;
@@ -1491,8 +1475,8 @@ public:
     bool valid() const { return h_ != nullptr; }
     /// The underlying C pointer -- the relaxed escape hatch.
     ffi::Point* raw() const { return h_; }
-    vect3f pos() const { return ffi::ba_problem_f32_point_pos(h_); }
-    void set_pos(vect3f v) { ffi::ba_problem_f32_point_set_pos(h_, v); }
+    vect3d pos() const { return ffi::ba_problem_f32_point_pos(h_); }
+    void set_pos(vect3d v) { ffi::ba_problem_f32_point_set_pos(h_, v); }
     bool pos_optimize() const { return ffi::ba_problem_f32_point_pos_optimize(h_); }
     void set_pos_optimize(bool v) { ffi::ba_problem_f32_point_pos_set_optimize(h_, v); }
 private:
@@ -1595,14 +1579,18 @@ public:
     void set_pp(vect2f v) { ffi::ba_problem_f32_rig_cam_set_pp(h_, v); }
     bool pp_optimize() const { return ffi::ba_problem_f32_rig_cam_pp_optimize(h_); }
     void set_pp_optimize(bool v) { ffi::ba_problem_f32_rig_cam_pp_set_optimize(h_, v); }
-    quaternf rot() const { return ffi::ba_problem_f32_rig_cam_rot(h_); }
-    void set_rot(quaternf v) { ffi::ba_problem_f32_rig_cam_set_rot(h_, v); }
-    bool rot_optimize() const { return ffi::ba_problem_f32_rig_cam_rot_optimize(h_); }
-    void set_rot_optimize(bool v) { ffi::ba_problem_f32_rig_cam_rot_set_optimize(h_, v); }
-    vect3f t() const { return ffi::ba_problem_f32_rig_cam_t(h_); }
-    void set_t(vect3f v) { ffi::ba_problem_f32_rig_cam_set_t(h_, v); }
-    bool t_optimize() const { return ffi::ba_problem_f32_rig_cam_t_optimize(h_); }
-    void set_t_optimize(bool v) { ffi::ba_problem_f32_rig_cam_t_set_optimize(h_, v); }
+    vect3d rig_from_cam_translation() const { return ffi::ba_problem_f32_rig_cam_rig_from_cam_translation(h_); }
+    void set_rig_from_cam_translation(vect3d v) { ffi::ba_problem_f32_rig_cam_rig_from_cam_set_translation(h_, v); }
+    quaternd rig_from_cam_rotation() const { return ffi::ba_problem_f32_rig_cam_rig_from_cam_rotation(h_); }
+    void set_rig_from_cam_rotation(quaternd v) { ffi::ba_problem_f32_rig_cam_rig_from_cam_set_rotation(h_, v); }
+    bool rig_from_cam_optimize_translation() const { return ffi::ba_problem_f32_rig_cam_rig_from_cam_optimize_translation(h_); }
+    void set_rig_from_cam_optimize_translation(bool v) { ffi::ba_problem_f32_rig_cam_rig_from_cam_set_optimize_translation(h_, v); }
+    bool rig_from_cam_optimize_rotation() const { return ffi::ba_problem_f32_rig_cam_rig_from_cam_optimize_rotation(h_); }
+    void set_rig_from_cam_optimize_rotation(bool v) { ffi::ba_problem_f32_rig_cam_rig_from_cam_set_optimize_rotation(h_, v); }
+    /// `rig_from_cam` as a live transform: `rig_from_cam().translation()`, `rig_from_cam().set_rotation(q)`, `rig_from_cam() * x`, `rig_from_cam().inv()`.
+    arael::TransformParamView<ffi::RigCam, double> rig_from_cam() const {
+        return {h_, ffi::ba_problem_f32_rig_cam_rig_from_cam_translation, ffi::ba_problem_f32_rig_cam_rig_from_cam_set_translation, ffi::ba_problem_f32_rig_cam_rig_from_cam_rotation, ffi::ba_problem_f32_rig_cam_rig_from_cam_set_rotation, ffi::ba_problem_f32_rig_cam_rig_from_cam_optimize_translation, ffi::ba_problem_f32_rig_cam_rig_from_cam_set_optimize_translation, ffi::ba_problem_f32_rig_cam_rig_from_cam_optimize_rotation, ffi::ba_problem_f32_rig_cam_rig_from_cam_set_optimize_rotation};
+    }
 private:
     ffi::RigCam* h_;
 };
@@ -2123,22 +2111,18 @@ public:
     bool valid() const { return h_ != nullptr; }
     /// The underlying C pointer -- the relaxed escape hatch.
     ffi::Pose* raw() const { return h_; }
-    quaternf rot() const { return ffi::ba_problem_f32_pose_rot(h_); }
-    void set_rot(quaternf v) { ffi::ba_problem_f32_pose_set_rot(h_, v); }
-    bool rot_optimize() const { return ffi::ba_problem_f32_pose_rot_optimize(h_); }
-    void set_rot_optimize(bool v) { ffi::ba_problem_f32_pose_rot_set_optimize(h_, v); }
-    float tx() const { return ffi::ba_problem_f32_pose_tx(h_); }
-    void set_tx(float v) { ffi::ba_problem_f32_pose_set_tx(h_, v); }
-    bool tx_optimize() const { return ffi::ba_problem_f32_pose_tx_optimize(h_); }
-    void set_tx_optimize(bool v) { ffi::ba_problem_f32_pose_tx_set_optimize(h_, v); }
-    float ty() const { return ffi::ba_problem_f32_pose_ty(h_); }
-    void set_ty(float v) { ffi::ba_problem_f32_pose_set_ty(h_, v); }
-    bool ty_optimize() const { return ffi::ba_problem_f32_pose_ty_optimize(h_); }
-    void set_ty_optimize(bool v) { ffi::ba_problem_f32_pose_ty_set_optimize(h_, v); }
-    float tz() const { return ffi::ba_problem_f32_pose_tz(h_); }
-    void set_tz(float v) { ffi::ba_problem_f32_pose_set_tz(h_, v); }
-    bool tz_optimize() const { return ffi::ba_problem_f32_pose_tz_optimize(h_); }
-    void set_tz_optimize(bool v) { ffi::ba_problem_f32_pose_tz_set_optimize(h_, v); }
+    vect3d world_from_rig_translation() const { return ffi::ba_problem_f32_pose_world_from_rig_translation(h_); }
+    void set_world_from_rig_translation(vect3d v) { ffi::ba_problem_f32_pose_world_from_rig_set_translation(h_, v); }
+    quaternd world_from_rig_rotation() const { return ffi::ba_problem_f32_pose_world_from_rig_rotation(h_); }
+    void set_world_from_rig_rotation(quaternd v) { ffi::ba_problem_f32_pose_world_from_rig_set_rotation(h_, v); }
+    bool world_from_rig_optimize_translation() const { return ffi::ba_problem_f32_pose_world_from_rig_optimize_translation(h_); }
+    void set_world_from_rig_optimize_translation(bool v) { ffi::ba_problem_f32_pose_world_from_rig_set_optimize_translation(h_, v); }
+    bool world_from_rig_optimize_rotation() const { return ffi::ba_problem_f32_pose_world_from_rig_optimize_rotation(h_); }
+    void set_world_from_rig_optimize_rotation(bool v) { ffi::ba_problem_f32_pose_world_from_rig_set_optimize_rotation(h_, v); }
+    /// `world_from_rig` as a live transform: `world_from_rig().translation()`, `world_from_rig().set_rotation(q)`, `world_from_rig() * x`, `world_from_rig().inv()`.
+    arael::TransformParamView<ffi::Pose, double> world_from_rig() const {
+        return {h_, ffi::ba_problem_f32_pose_world_from_rig_translation, ffi::ba_problem_f32_pose_world_from_rig_set_translation, ffi::ba_problem_f32_pose_world_from_rig_rotation, ffi::ba_problem_f32_pose_world_from_rig_set_rotation, ffi::ba_problem_f32_pose_world_from_rig_optimize_translation, ffi::ba_problem_f32_pose_world_from_rig_set_optimize_translation, ffi::ba_problem_f32_pose_world_from_rig_optimize_rotation, ffi::ba_problem_f32_pose_world_from_rig_set_optimize_rotation};
+    }
     PoseImagesVec images() { return PoseImagesVec(h_); }
     PoseRigImagesVec rig_images() { return PoseRigImagesVec(h_); }
     bool has_prior() const { return ffi::ba_problem_f32_pose_has_prior(h_); }
@@ -2454,93 +2438,49 @@ public:
         return first;
     }
     static_assert(sizeof(bool) == 1, "a bool column crosses as one byte per value");
-    /// Sets `rot` of elements `start..start + n` from `values`, `stride`
+    /// Sets `world_from_rig_translation` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_rot(uint32_t start, const quaternf* values, uint32_t n, int64_t stride = sizeof(quaternf)) {
-        return ffi::ba_problem_f32_poses_set_rot_n(h_, start, reinterpret_cast<const float*>(values), n, stride);
+    bool set_world_from_rig_translation(uint32_t start, const vect3d* values, uint32_t n, int64_t stride = sizeof(vect3d)) {
+        return ffi::ba_problem_f32_poses_set_world_from_rig_translation_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
     }
-    /// Reads `rot` of elements `start..start + n` into `out`, `stride`
+    /// Reads `world_from_rig_translation` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_rot(uint32_t start, quaternf* out, uint32_t n, int64_t stride = sizeof(quaternf)) const {
-        return ffi::ba_problem_f32_poses_get_rot_n(h_, start, reinterpret_cast<float*>(out), n, stride);
+    bool get_world_from_rig_translation(uint32_t start, vect3d* out, uint32_t n, int64_t stride = sizeof(vect3d)) const {
+        return ffi::ba_problem_f32_poses_get_world_from_rig_translation_n(h_, start, reinterpret_cast<double*>(out), n, stride);
     }
-    /// Sets `rot_optimize` of elements `start..start + n` from `values`, `stride`
+    /// Sets `world_from_rig_rotation` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_rot_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
-        return ffi::ba_problem_f32_poses_set_rot_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    bool set_world_from_rig_rotation(uint32_t start, const quaternd* values, uint32_t n, int64_t stride = sizeof(quaternd)) {
+        return ffi::ba_problem_f32_poses_set_world_from_rig_rotation_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
     }
-    /// Reads `rot_optimize` of elements `start..start + n` into `out`, `stride`
+    /// Reads `world_from_rig_rotation` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_rot_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
-        return ffi::ba_problem_f32_poses_get_rot_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    bool get_world_from_rig_rotation(uint32_t start, quaternd* out, uint32_t n, int64_t stride = sizeof(quaternd)) const {
+        return ffi::ba_problem_f32_poses_get_world_from_rig_rotation_n(h_, start, reinterpret_cast<double*>(out), n, stride);
     }
-    /// Sets `tx` of elements `start..start + n` from `values`, `stride`
+    /// Sets `world_from_rig_optimize_translation` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_tx(uint32_t start, const float* values, uint32_t n, int64_t stride = sizeof(float)) {
-        return ffi::ba_problem_f32_poses_set_tx_n(h_, start, reinterpret_cast<const float*>(values), n, stride);
+    bool set_world_from_rig_optimize_translation(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_f32_poses_set_world_from_rig_optimize_translation_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
     }
-    /// Reads `tx` of elements `start..start + n` into `out`, `stride`
+    /// Reads `world_from_rig_optimize_translation` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_tx(uint32_t start, float* out, uint32_t n, int64_t stride = sizeof(float)) const {
-        return ffi::ba_problem_f32_poses_get_tx_n(h_, start, reinterpret_cast<float*>(out), n, stride);
+    bool get_world_from_rig_optimize_translation(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_f32_poses_get_world_from_rig_optimize_translation_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
     }
-    /// Sets `tx_optimize` of elements `start..start + n` from `values`, `stride`
+    /// Sets `world_from_rig_optimize_rotation` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_tx_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
-        return ffi::ba_problem_f32_poses_set_tx_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    bool set_world_from_rig_optimize_rotation(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_f32_poses_set_world_from_rig_optimize_rotation_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
     }
-    /// Reads `tx_optimize` of elements `start..start + n` into `out`, `stride`
+    /// Reads `world_from_rig_optimize_rotation` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_tx_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
-        return ffi::ba_problem_f32_poses_get_tx_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
-    }
-    /// Sets `ty` of elements `start..start + n` from `values`, `stride`
-    /// bytes apart (0 sets every one to `values[0]`); false when the range
-    /// exceeds the collection.
-    bool set_ty(uint32_t start, const float* values, uint32_t n, int64_t stride = sizeof(float)) {
-        return ffi::ba_problem_f32_poses_set_ty_n(h_, start, reinterpret_cast<const float*>(values), n, stride);
-    }
-    /// Reads `ty` of elements `start..start + n` into `out`, `stride`
-    /// bytes apart; false when the range exceeds the collection.
-    bool get_ty(uint32_t start, float* out, uint32_t n, int64_t stride = sizeof(float)) const {
-        return ffi::ba_problem_f32_poses_get_ty_n(h_, start, reinterpret_cast<float*>(out), n, stride);
-    }
-    /// Sets `ty_optimize` of elements `start..start + n` from `values`, `stride`
-    /// bytes apart (0 sets every one to `values[0]`); false when the range
-    /// exceeds the collection.
-    bool set_ty_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
-        return ffi::ba_problem_f32_poses_set_ty_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
-    }
-    /// Reads `ty_optimize` of elements `start..start + n` into `out`, `stride`
-    /// bytes apart; false when the range exceeds the collection.
-    bool get_ty_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
-        return ffi::ba_problem_f32_poses_get_ty_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
-    }
-    /// Sets `tz` of elements `start..start + n` from `values`, `stride`
-    /// bytes apart (0 sets every one to `values[0]`); false when the range
-    /// exceeds the collection.
-    bool set_tz(uint32_t start, const float* values, uint32_t n, int64_t stride = sizeof(float)) {
-        return ffi::ba_problem_f32_poses_set_tz_n(h_, start, reinterpret_cast<const float*>(values), n, stride);
-    }
-    /// Reads `tz` of elements `start..start + n` into `out`, `stride`
-    /// bytes apart; false when the range exceeds the collection.
-    bool get_tz(uint32_t start, float* out, uint32_t n, int64_t stride = sizeof(float)) const {
-        return ffi::ba_problem_f32_poses_get_tz_n(h_, start, reinterpret_cast<float*>(out), n, stride);
-    }
-    /// Sets `tz_optimize` of elements `start..start + n` from `values`, `stride`
-    /// bytes apart (0 sets every one to `values[0]`); false when the range
-    /// exceeds the collection.
-    bool set_tz_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
-        return ffi::ba_problem_f32_poses_set_tz_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
-    }
-    /// Reads `tz_optimize` of elements `start..start + n` into `out`, `stride`
-    /// bytes apart; false when the range exceeds the collection.
-    bool get_tz_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
-        return ffi::ba_problem_f32_poses_get_tz_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    bool get_world_from_rig_optimize_rotation(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_f32_poses_get_world_from_rig_optimize_rotation_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
     }
     /// The refs of elements `start..start + n` into `out`, in index order;
     /// false when the range exceeds the collection.
@@ -2652,13 +2592,13 @@ public:
     /// Sets `pos` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_pos(uint32_t start, const vect3f* values, uint32_t n, int64_t stride = sizeof(vect3f)) {
-        return ffi::ba_problem_f32_points_set_pos_n(h_, start, reinterpret_cast<const float*>(values), n, stride);
+    bool set_pos(uint32_t start, const vect3d* values, uint32_t n, int64_t stride = sizeof(vect3d)) {
+        return ffi::ba_problem_f32_points_set_pos_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
     }
     /// Reads `pos` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_pos(uint32_t start, vect3f* out, uint32_t n, int64_t stride = sizeof(vect3f)) const {
-        return ffi::ba_problem_f32_points_get_pos_n(h_, start, reinterpret_cast<float*>(out), n, stride);
+    bool get_pos(uint32_t start, vect3d* out, uint32_t n, int64_t stride = sizeof(vect3d)) const {
+        return ffi::ba_problem_f32_points_get_pos_n(h_, start, reinterpret_cast<double*>(out), n, stride);
     }
     /// Sets `pos_optimize` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
@@ -3589,49 +3529,49 @@ public:
     bool get_pp_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
         return ffi::ba_problem_f32_rig_cams_get_pp_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
     }
-    /// Sets `rot` of elements `start..start + n` from `values`, `stride`
+    /// Sets `rig_from_cam_translation` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_rot(uint32_t start, const quaternf* values, uint32_t n, int64_t stride = sizeof(quaternf)) {
-        return ffi::ba_problem_f32_rig_cams_set_rot_n(h_, start, reinterpret_cast<const float*>(values), n, stride);
+    bool set_rig_from_cam_translation(uint32_t start, const vect3d* values, uint32_t n, int64_t stride = sizeof(vect3d)) {
+        return ffi::ba_problem_f32_rig_cams_set_rig_from_cam_translation_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
     }
-    /// Reads `rot` of elements `start..start + n` into `out`, `stride`
+    /// Reads `rig_from_cam_translation` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_rot(uint32_t start, quaternf* out, uint32_t n, int64_t stride = sizeof(quaternf)) const {
-        return ffi::ba_problem_f32_rig_cams_get_rot_n(h_, start, reinterpret_cast<float*>(out), n, stride);
+    bool get_rig_from_cam_translation(uint32_t start, vect3d* out, uint32_t n, int64_t stride = sizeof(vect3d)) const {
+        return ffi::ba_problem_f32_rig_cams_get_rig_from_cam_translation_n(h_, start, reinterpret_cast<double*>(out), n, stride);
     }
-    /// Sets `rot_optimize` of elements `start..start + n` from `values`, `stride`
+    /// Sets `rig_from_cam_rotation` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_rot_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
-        return ffi::ba_problem_f32_rig_cams_set_rot_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    bool set_rig_from_cam_rotation(uint32_t start, const quaternd* values, uint32_t n, int64_t stride = sizeof(quaternd)) {
+        return ffi::ba_problem_f32_rig_cams_set_rig_from_cam_rotation_n(h_, start, reinterpret_cast<const double*>(values), n, stride);
     }
-    /// Reads `rot_optimize` of elements `start..start + n` into `out`, `stride`
+    /// Reads `rig_from_cam_rotation` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_rot_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
-        return ffi::ba_problem_f32_rig_cams_get_rot_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    bool get_rig_from_cam_rotation(uint32_t start, quaternd* out, uint32_t n, int64_t stride = sizeof(quaternd)) const {
+        return ffi::ba_problem_f32_rig_cams_get_rig_from_cam_rotation_n(h_, start, reinterpret_cast<double*>(out), n, stride);
     }
-    /// Sets `t` of elements `start..start + n` from `values`, `stride`
+    /// Sets `rig_from_cam_optimize_translation` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_t(uint32_t start, const vect3f* values, uint32_t n, int64_t stride = sizeof(vect3f)) {
-        return ffi::ba_problem_f32_rig_cams_set_t_n(h_, start, reinterpret_cast<const float*>(values), n, stride);
+    bool set_rig_from_cam_optimize_translation(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_f32_rig_cams_set_rig_from_cam_optimize_translation_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
     }
-    /// Reads `t` of elements `start..start + n` into `out`, `stride`
+    /// Reads `rig_from_cam_optimize_translation` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_t(uint32_t start, vect3f* out, uint32_t n, int64_t stride = sizeof(vect3f)) const {
-        return ffi::ba_problem_f32_rig_cams_get_t_n(h_, start, reinterpret_cast<float*>(out), n, stride);
+    bool get_rig_from_cam_optimize_translation(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_f32_rig_cams_get_rig_from_cam_optimize_translation_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
     }
-    /// Sets `t_optimize` of elements `start..start + n` from `values`, `stride`
+    /// Sets `rig_from_cam_optimize_rotation` of elements `start..start + n` from `values`, `stride`
     /// bytes apart (0 sets every one to `values[0]`); false when the range
     /// exceeds the collection.
-    bool set_t_optimize(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
-        return ffi::ba_problem_f32_rig_cams_set_t_optimize_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
+    bool set_rig_from_cam_optimize_rotation(uint32_t start, const bool* values, uint32_t n, int64_t stride = sizeof(bool)) {
+        return ffi::ba_problem_f32_rig_cams_set_rig_from_cam_optimize_rotation_n(h_, start, reinterpret_cast<const uint8_t*>(values), n, stride);
     }
-    /// Reads `t_optimize` of elements `start..start + n` into `out`, `stride`
+    /// Reads `rig_from_cam_optimize_rotation` of elements `start..start + n` into `out`, `stride`
     /// bytes apart; false when the range exceeds the collection.
-    bool get_t_optimize(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
-        return ffi::ba_problem_f32_rig_cams_get_t_optimize_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
+    bool get_rig_from_cam_optimize_rotation(uint32_t start, bool* out, uint32_t n, int64_t stride = sizeof(bool)) const {
+        return ffi::ba_problem_f32_rig_cams_get_rig_from_cam_optimize_rotation_n(h_, start, reinterpret_cast<uint8_t*>(out), n, stride);
     }
     /// The refs of elements `start..start + n` into `out`, in index order;
     /// false when the range exceeds the collection.

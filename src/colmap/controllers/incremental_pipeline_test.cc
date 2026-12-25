@@ -1229,9 +1229,9 @@ TEST(IncrementalPipelineOptions, AraelGaugePerBundleAdjustment) {
             AraelGauge::THREE_POINTS);
 
   options.ba_local_gauge = AraelGauge::FREE;
-  options.ba_arael->gauge = AraelGauge::TWO_CAMS_FROM_WORLD;
+  options.ba_arael->gauge = AraelGauge::THREE_POINTS;
   EXPECT_EQ(options.GlobalBundleAdjustment().arael->gauge,
-            AraelGauge::TWO_CAMS_FROM_WORLD);
+            AraelGauge::THREE_POINTS);
   EXPECT_EQ(options.LocalBundleAdjustment().arael->gauge, AraelGauge::FREE);
 }
 

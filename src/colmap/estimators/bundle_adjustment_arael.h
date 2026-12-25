@@ -38,13 +38,10 @@ MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelDriver, 0, PRESET, NIELSEN);
 
 // How the adjuster holds the gauge, the 7-DoF similarity freedom of a
 // problem that nothing else holds in place. FREE leaves it free, as the
-// Ceres backend does; then lambda_floor regularizes it.
-// TWO_CAMS_FROM_WORLD holds one frame's pose and one translation
-// coordinate of a second constant, and falls back to THREE_POINTS without
-// two such frames. THREE_POINTS holds three points constant, unless three
-// constant points span three dimensions already.
-MAKE_ENUM_CLASS_OVERLOAD_STREAM(
-    AraelGauge, 0, FREE, TWO_CAMS_FROM_WORLD, THREE_POINTS);
+// Ceres backend does; then lambda_floor regularizes it. THREE_POINTS holds
+// three points constant, unless three constant points span three
+// dimensions already.
+MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGauge, 0, FREE, THREE_POINTS);
 
 // Whether each LM step eliminates the points (a Schur complement)
 // before factorizing: AUTO lets arael's analysis decide, FORCE and
@@ -79,9 +76,10 @@ MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGpu, 0, NONE, AUTO, CUDA, HIP, METAL, CPU);
 // value, about 48 bits, in f32 arithmetic).
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelGpuWide, 0, DEFAULT, F64, DF32);
 
-// The model's scalar: F64, F32 with the parameters, the data and the
-// derivatives in f32 and each residual's value computed in f64, or AUTO:
-// F32 for a solve on a GPU, F64 on the host (ResolveAraelPrecision).
+// The model's scalar: F64, F32 with the intrinsics, the data and the
+// Hessian in f32 and the poses, the points, the residuals and their
+// derivatives in f64, or AUTO: F32 for a solve on a GPU, F64 on the host
+// (ResolveAraelPrecision).
 MAKE_ENUM_CLASS_OVERLOAD_STREAM(AraelPrecision, 0, AUTO, F64, F32);
 
 // arael-specific bundle adjustment options.
@@ -163,13 +161,12 @@ struct AraelBundleAdjustmentOptions {
   AraelRouteMode block_supernodal = AraelRouteMode::AUTO;
   AraelRouteMode envelope = AraelRouteMode::AUTO;
 
-  // The model's scalar. F32 halves the model's memory, and a GPU runs the
-  // assembly, the reduction and the factorization in f32 arithmetic. The
-  // result has the precision of f32 parameters. A problem with a badly
-  // conditioned reduced system costs an f32 solve failed factorizations
-  // that an f64 solve does not have. F32 needs a build with ARAEL_F32
-  // (AraelF32Available); without it a solve throws. AUTO picks per solve,
-  // see ResolveAraelPrecision.
+  // The model's scalar. F32 takes less memory, and a GPU runs the
+  // reduction and the factorization in f32 arithmetic. The poses and the
+  // points keep f64. A problem with a badly conditioned reduced system
+  // costs an f32 solve failed factorizations that an f64 solve does not
+  // have. F32 needs a build with ARAEL_F32 (AraelF32Available); without it
+  // a solve throws. AUTO picks per solve, see ResolveAraelPrecision.
   AraelPrecision precision = AraelPrecision::AUTO;
 
   // Factor the reduced system in single precision and refine each damped
@@ -255,7 +252,8 @@ AraelPrecision ResolveAraelPrecision(
 
 // The same for a solve of this reconstruction. AUTO is F64 also when the
 // scene lies more than ten times its size from the origin, as with map
-// coordinates: f32 rounds coordinates that large too coarsely.
+// coordinates: the poses of constant images and the prior positions are in
+// f32, which rounds coordinates that large too coarsely.
 AraelPrecision ResolveAraelPrecision(
     const AraelBundleAdjustmentOptions& options,
     const Reconstruction& reconstruction);

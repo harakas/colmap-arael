@@ -490,7 +490,6 @@ void BindBundleAdjuster(py::module& m) {
   auto PyAraelGauge =
       py::enum_<AraelGauge>(m, "AraelGauge")
           .value("FREE", AraelGauge::FREE)
-          .value("TWO_CAMS_FROM_WORLD", AraelGauge::TWO_CAMS_FROM_WORLD)
           .value("THREE_POINTS", AraelGauge::THREE_POINTS);
   AddStringToEnumConstructor(PyAraelGauge);
 
@@ -512,11 +511,10 @@ void BindBundleAdjuster(py::module& m) {
                          "the preset's.")
           .def_readwrite("gauge",
                          &AraelBAOpts::gauge,
-                         "How the gauge is held: by two frames, by three "
-                         "points, or not at all (free, as in the Ceres "
-                         "backend). The incremental mapper's local bundle "
-                         "adjustment uses THREE_POINTS in place of "
-                         "TWO_CAMS_FROM_WORLD.")
+                         "How the gauge is held: by three points, or not at "
+                         "all (free, as in the Ceres backend). The "
+                         "incremental mapper's local bundle adjustment uses "
+                         "its own, ba_local_gauge.")
           .def_readwrite("lambda_floor",
                          &AraelBAOpts::lambda_floor,
                          "The damping LM never goes below; a non-positive "
@@ -591,12 +589,12 @@ void BindBundleAdjuster(py::module& m) {
                          "system: by analysis, always, never.")
           .def_readwrite("precision",
                          &AraelBAOpts::precision,
-                         "The model's scalar: F64, F32 with the "
-                         "parameters, the data and the derivatives in f32 and "
-                         "each residual's value computed in f64, or AUTO: F32 "
-                         "for a solve on a GPU and F64 on the host. F32 needs "
-                         "a build with the single-precision model "
-                         "(arael_f32_available).")
+                         "The model's scalar: F64, F32 with the intrinsics, "
+                         "the data and the Hessian in f32 and the poses, the "
+                         "points, the residuals and their derivatives in f64, "
+                         "or AUTO: F32 for a solve on a GPU and F64 on the "
+                         "host. F32 needs a build with the single-precision "
+                         "model (arael_f32_available).")
           .def_readwrite("mixed_precision",
                          &AraelBAOpts::mixed_precision,
                          "Factor the reduced system in single precision and "
