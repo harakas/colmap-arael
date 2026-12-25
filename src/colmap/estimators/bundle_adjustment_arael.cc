@@ -20,6 +20,7 @@
 #include <fstream>
 #include <functional>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -252,9 +253,11 @@ bool ObserveAttempt(void* user, const LmIter* iter) noexcept {
            (*observer.check_if_stopped)());
 }
 
+// `factorized_on_gpu`: the reduced system is factorized on a GPU, not
+// solved on the host or by conjugate gradients.
 template <typename M>
-typename M::LmConfig CreateLmConfig(
-    const AraelBundleAdjustmentOptions& options) {
+typename M::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options,
+                                    const bool factorized_on_gpu) {
   using LmConfig = typename M::LmConfig;
   LmConfig config;
   switch (options.preset) {
@@ -281,16 +284,28 @@ typename M::LmConfig CreateLmConfig(
   config.num_threads = options.num_threads > 0 ? options.num_threads : 0;
   if (options.initial_lambda > 0) {
     config.initial_lambda = options.initial_lambda;
+  } else if (!kIsF64<M> && options.gauge == AraelGauge::FREE) {
+    // An f32 factorization can fail on the free directions at the damping
+    // WELL_CONDITIONED starts from.
+    config.initial_lambda = std::max(config.initial_lambda,
+                                     static_cast<typename M::Scalar>(1e-5));
   }
   if (options.lambda_floor > 0) {
     config.lambda_floor = options.lambda_floor;
   } else if (options.gauge == AraelGauge::FREE) {
-    // A free gauge needs a floor: the Ceres backend's for the f64 model.
-    // An f32 factorization does not resolve a damping that small against
-    // the diagonal and fails on the free directions, so the f32 model
-    // takes a higher one.
-    config.lambda_floor =
-        static_cast<typename M::Scalar>(kIsF64<M> ? 1e-8 : 1e-5);
+    // A free gauge needs a floor.
+    using Scalar = typename M::Scalar;
+    if (kIsF64<M>) {
+      // The Ceres backend's.
+      config.lambda_floor = static_cast<Scalar>(1e-8);
+    } else if (factorized_on_gpu) {
+      // 1.2e-7, the lowest damping arael uses in f32.
+      config.lambda_floor = std::numeric_limits<Scalar>::epsilon();
+    } else {
+      // Below this the host's f32 factorization often fails, and conjugate
+      // gradients can take many more iterations.
+      config.lambda_floor = static_cast<Scalar>(1e-5);
+    }
   }
   if (options.rel_precision > 0) {
     config.rel_precision = options.rel_precision;
@@ -977,7 +992,12 @@ class AraelBundleAdjuster : public BundleAdjuster {
                                 &summary->num_effective_parameters);
 
     const AraelBundleAdjustmentOptions& arael_options = *options_.arael;
-    typename M::LmConfig lm_config = CreateLmConfig<M>(arael_options);
+    typename M::SparseOptions sparse_options =
+        CreateSparseOptions<M>(arael_options, config_.NumImages());
+    typename M::LmConfig lm_config = CreateLmConfig<M>(
+        arael_options,
+        /*factorized_on_gpu=*/sparse_options.gpu != arael::GpuBackend::None &&
+            sparse_options.schur_solve == arael::SchurMethod::Factorize);
     // The per-phase timing goes into the report and the record; gather it
     // whenever either is written.
     if (options_.print_summary || VLOG_IS_ON(1) ||
@@ -994,8 +1014,6 @@ class AraelBundleAdjuster : public BundleAdjuster {
     lm_config.observer = &ObserveAttempt<typename M::LmIter>;
     lm_config.observer_user = &attempts;
 
-    typename M::SparseOptions sparse_options =
-        CreateSparseOptions<M>(arael_options, config_.NumImages());
     if (sparse_options.schur == arael::SchurPolicy::Force &&
         !HasVariablePoint()) {
       // A forced reduction with nothing to eliminate is an error in

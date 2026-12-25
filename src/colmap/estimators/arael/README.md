@@ -139,9 +139,9 @@ The backend's options:
 |---|---|---|
 | `BundleAdjustmentArael.preset` | `WELL_CONDITIONED` | arael's damping and termination preset (`DEFAULTS`, `CONSERVATIVE`, `WELL_CONDITIONED`, `ILL_CONDITIONED`) |
 | `BundleAdjustmentArael.driver` | `NIELSEN` | the damping schedule: the gain-ratio driver, or the preset's own fixed ladder (`PRESET`) |
-| `BundleAdjustmentArael.initial_lambda` | preset's | initial damping |
+| `BundleAdjustmentArael.initial_lambda` | by model and gauge | the damping a solve starts from; see the [table below](#damping) |
 | `BundleAdjustmentArael.gauge` | `FREE` | how the gauge is held: not at all (`FREE`, as in the Ceres backend), or by three points held constant (`THREE_POINTS`). The mapper's local bundle adjustment uses `Mapper.ba_local_gauge` |
-| `BundleAdjustmentArael.lambda_floor` | preset's | the damping the solve never goes below; with a free gauge, which needs one, the Ceres backend's 1e-8, and 1e-5 for the single-precision model |
+| `BundleAdjustmentArael.lambda_floor` | by model and gauge | the damping a solve never goes below; see the [table below](#damping) |
 | `BundleAdjustmentArael.max_num_iterations` | 100 | iteration cap; the mapper passes its own local and global caps |
 | `BundleAdjustmentArael.rel_precision` | 1e-6 | relative cost decrease below which an accepted step counts as small |
 | `BundleAdjustmentArael.patience` | preset's (1) | small steps in a row that end the solve |
@@ -223,10 +223,25 @@ relative cost decrease (`rel_precision`, 1e-6); the mapper runs Ceres
 with a gradient tolerance of 10 for the local and 1 for the global
 adjustment and the function and parameter tolerances at 0. Both leave
 the gauge free on a damping floor of 1e-8 (Ceres: a trust region of at
-most 1e8), except that arael holds it with three points in the mapper's
-local bundle adjustment. arael runs every stage of
-a solve on the mapper's thread count; COLMAP runs Ceres on one thread
-below its residual threshold.
+most 1e8; arael in f32: see [Damping](#damping)), except that arael holds
+it with three points in the mapper's local bundle adjustment. arael runs
+every stage of a solve on the mapper's thread count; COLMAP runs Ceres on
+one thread below its residual threshold.
+
+#### Damping
+
+The defaults of `initial_lambda` and `lambda_floor` with the
+`WELL_CONDITIONED` preset:
+
+| solve | starts from | never below |
+|---|---|---|
+| free gauge (global), f64 | 1e-8 | 1e-8 |
+| free gauge (global), f32 factorized on a GPU | 1e-5 | 1.2e-7 |
+| free gauge (global), f32 on the host or with an iterative `schur_solve` | 1e-5 | 1e-5 |
+| three points held (the mapper's local), f64 | 1e-8 | 1e-12 |
+| three points held (the mapper's local), f32 | 1.2e-7 | 1.2e-7 |
+
+1.2e-7 is the f32 epsilon, the lowest damping arael uses in f32.
 
 ### On a GPU
 

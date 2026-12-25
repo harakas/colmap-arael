@@ -93,7 +93,8 @@ struct AraelBundleAdjustmentOptions {
   // The damping schedule on top of the preset.
   AraelDriver driver = AraelDriver::NIELSEN;
 
-  // Initial LM damping; a non-positive value keeps the preset's.
+  // Initial LM damping. A non-positive value keeps the preset's, raised to
+  // 1e-5 in the f32 model (precision) with a FREE gauge.
   double initial_lambda = -1.0;
 
   // How the gauge is held: free, as in the Ceres backend, by default. The
@@ -102,12 +103,13 @@ struct AraelBundleAdjustmentOptions {
   // priors in use hold the gauge themselves.
   AraelGauge gauge = AraelGauge::FREE;
 
-  // The damping LM never goes below. A non-positive value keeps the
-  // preset's (no floor in the f64 model, the f32 epsilon in the f32
-  // model), and with a FREE gauge sets the Ceres backend's, 1e-8 (its
-  // max_trust_region_radius of 1e8): a free gauge needs one. With a FREE
-  // gauge the f32 model (precision) takes 1e-5, since an f32
-  // factorization does not resolve 1e-8.
+  // The damping LM never goes below. A non-positive value picks it. With a
+  // FREE gauge:
+  //   1e-8    f64 model (the Ceres backend's max_trust_region_radius of 1e8)
+  //   1.2e-7  f32 model factorized on a GPU (the f32 epsilon)
+  //   1e-5    f32 model on the host or with an iterative schur_solve
+  // With THREE_POINTS it is the preset's: 1e-12 in the f64 model, the f32
+  // epsilon in the f32 model.
   double lambda_floor = -1.0;
 
   // Maximum number of LM iterations.

@@ -508,7 +508,8 @@ void BindBundleAdjuster(py::module& m) {
           .def_readwrite("initial_lambda",
                          &AraelBAOpts::initial_lambda,
                          "Initial LM damping; a non-positive value keeps "
-                         "the preset's.")
+                         "the preset's, raised to 1e-5 in f32 with a free "
+                         "gauge.")
           .def_readwrite("gauge",
                          &AraelBAOpts::gauge,
                          "How the gauge is held: by three points, or not at "
@@ -518,9 +519,10 @@ void BindBundleAdjuster(py::module& m) {
           .def_readwrite("lambda_floor",
                          &AraelBAOpts::lambda_floor,
                          "The damping LM never goes below; a non-positive "
-                         "value keeps the preset's, which is no floor. A "
-                         "free gauge needs one (the Ceres backend's is "
-                         "1e-8).")
+                         "value picks it. With a free gauge: 1e-8 in f64, "
+                         "1.2e-7 in f32 factorized on a GPU, 1e-5 in f32 on "
+                         "the host or with an iterative schur_solve. With "
+                         "three points held: the preset's.")
           .def_readwrite("max_num_iterations",
                          &AraelBAOpts::max_num_iterations,
                          "Maximum number of LM iterations.")

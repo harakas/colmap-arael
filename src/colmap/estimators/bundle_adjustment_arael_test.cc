@@ -3404,9 +3404,10 @@ TEST(AraelBundleAdjuster, AutoPrecisionFarFromTheOrigin) {
   }
 }
 
-// The damping floor a solve ran with, from the settings of its saved case.
-double SavedLambdaFloor(BundleAdjustmentOptions options,
-                        const std::string& name) {
+// A setting a solve ran with, from its saved case.
+double SavedSetting(BundleAdjustmentOptions options,
+                    const std::string& name,
+                    const std::string& setting) {
   BundleAdjustmentConfig config;
   Reconstruction reconstruction = CancellationReconstruction(&config);
   const std::filesystem::path dir = CreateTestDir() / name;
@@ -3421,34 +3422,83 @@ double SavedLambdaFloor(BundleAdjustmentOptions options,
     std::ifstream file(entry.path());
     const std::string text((std::istreambuf_iterator<char>(file)),
                            std::istreambuf_iterator<char>());
-    const std::string key = "\"lambda_floor\": ";
+    const std::string key = "\"" + setting + "\": ";
     const size_t at = text.find(key);
     if (at != std::string::npos) {
       return std::stod(text.substr(at + key.size()));
     }
   }
-  ADD_FAILURE() << "no saved settings with a lambda_floor in " << dir;
+  ADD_FAILURE() << "no saved settings with a " << setting << " in " << dir;
   return -1.0;
 }
 
 // With a free gauge the f64 model runs on the Ceres backend's damping
-// floor and the f32 model on a higher one, which an f32 factorization
-// resolves; a floor given by option is kept, and with a held gauge the
-// f32 model keeps its preset's floor, the f32 epsilon.
+// floor and the f32 model on a higher one on the host; a floor given by
+// option is kept, and with a held gauge the f32 model keeps its preset's
+// floor, the f32 epsilon.
 TEST(AraelBundleAdjuster, F32ModelFreeGaugeFloor) {
   COLMAP_SKIP_WITHOUT_ARAEL_F32();
   BundleAdjustmentOptions options;
   ASSERT_EQ(options.arael->gauge, AraelGauge::FREE);
-  EXPECT_NEAR(SavedLambdaFloor(options, "f64"), 1e-8, 1e-12);
+  EXPECT_NEAR(SavedSetting(options, "f64", "lambda_floor"), 1e-8, 1e-12);
   options.arael->precision = AraelPrecision::F32;
-  EXPECT_NEAR(SavedLambdaFloor(options, "f32"), 1e-5, 1e-9);
+  EXPECT_NEAR(SavedSetting(options, "f32", "lambda_floor"), 1e-5, 1e-9);
   options.arael->lambda_floor = 1e-6;
-  EXPECT_NEAR(SavedLambdaFloor(options, "f32_given"), 1e-6, 1e-10);
+  EXPECT_NEAR(SavedSetting(options, "f32_given", "lambda_floor"), 1e-6, 1e-10);
   BundleAdjustmentOptions held = HeldGaugeOptions();
   held.arael->precision = AraelPrecision::F32;
-  EXPECT_NEAR(SavedLambdaFloor(held, "f32_held"),
+  EXPECT_NEAR(SavedSetting(held, "f32_held", "lambda_floor"),
               std::numeric_limits<float>::epsilon(),
               1e-12);
+}
+
+// Factorized on a GPU, the f32 model keeps its preset's damping floor with a
+// free gauge too, and starts from the same 1e-5 as on the host. By conjugate
+// gradients it has the host's floor, as the f64 model has.
+TEST(AraelBundleAdjuster, F32ModelFreeGaugeFloorOnAGpu) {
+  COLMAP_SKIP_WITHOUT_ARAEL_F32();
+  if (!AraelGpuCanAssemble(AraelGpu::CPU, AraelPrecision::F32)) {
+    GTEST_SKIP() << "the build has no CPU test device";
+  }
+  BundleAdjustmentOptions options;
+  ASSERT_EQ(options.arael->gauge, AraelGauge::FREE);
+  options.arael->gpu = AraelGpu::CPU;
+  options.arael->precision = AraelPrecision::F64;
+  EXPECT_NEAR(SavedSetting(options, "gpu_f64", "lambda_floor"), 1e-8, 1e-12);
+  options.arael->precision = AraelPrecision::F32;
+  EXPECT_NEAR(SavedSetting(options, "gpu_f32", "lambda_floor"),
+              std::numeric_limits<float>::epsilon(),
+              1e-12);
+  EXPECT_NEAR(
+      SavedSetting(options, "gpu_f32_start", "initial_lambda"), 1e-5, 1e-9);
+  options.arael->schur_solve = AraelSchurSolve::ITERATIVE;
+  EXPECT_NEAR(
+      SavedSetting(options, "gpu_f32_iterative", "lambda_floor"), 1e-5, 1e-9);
+  options.arael->schur_solve = AraelSchurSolve::FACTORIZE;
+  options.arael->lambda_floor = 1e-6;
+  EXPECT_NEAR(
+      SavedSetting(options, "gpu_f32_given", "lambda_floor"), 1e-6, 1e-10);
+}
+
+// With a free gauge the f32 model starts from a damping of 1e-5 where its
+// preset's is lower. A higher preset's start and one given by option are
+// kept, as are the starts of the f64 model and of a held gauge.
+TEST(AraelBundleAdjuster, F32ModelInitialDamping) {
+  COLMAP_SKIP_WITHOUT_ARAEL_F32();
+  BundleAdjustmentOptions options;
+  ASSERT_EQ(options.arael->gauge, AraelGauge::FREE);
+  EXPECT_NEAR(SavedSetting(options, "f64", "initial_lambda"), 1e-8, 1e-12);
+  options.arael->precision = AraelPrecision::F32;
+  EXPECT_NEAR(SavedSetting(options, "f32", "initial_lambda"), 1e-5, 1e-9);
+  options.arael->preset = AraelBundleAdjustmentPreset::DEFAULTS;
+  EXPECT_NEAR(
+      SavedSetting(options, "f32_preset", "initial_lambda"), 1e-4, 1e-8);
+  options.arael->initial_lambda = 1e-6;
+  EXPECT_NEAR(
+      SavedSetting(options, "f32_given", "initial_lambda"), 1e-6, 1e-10);
+  BundleAdjustmentOptions held = HeldGaugeOptions();
+  held.arael->precision = AraelPrecision::F32;
+  EXPECT_NEAR(SavedSetting(held, "f32_held", "initial_lambda"), 1e-8, 1e-12);
 }
 
 // The f32 model projects through the camera models as the f64 model does:
