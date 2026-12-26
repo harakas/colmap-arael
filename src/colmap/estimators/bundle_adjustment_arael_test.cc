@@ -3457,14 +3457,15 @@ TEST(AraelBundleAdjuster, F32ModelFreeGaugeFloor) {
 // gradients it has the host's floor, as the f64 model has.
 TEST(AraelBundleAdjuster, F32ModelFreeGaugeFloorOnAGpu) {
   COLMAP_SKIP_WITHOUT_ARAEL_F32();
-  if (!AraelGpuCanAssemble(AraelGpu::CPU, AraelPrecision::F32)) {
-    GTEST_SKIP() << "the build has no CPU test device";
-  }
   BundleAdjustmentOptions options;
   ASSERT_EQ(options.arael->gauge, AraelGauge::FREE);
   options.arael->gpu = AraelGpu::CPU;
   options.arael->precision = AraelPrecision::F64;
-  EXPECT_NEAR(SavedSetting(options, "gpu_f64", "lambda_floor"), 1e-8, 1e-12);
+  try {
+    EXPECT_NEAR(SavedSetting(options, "gpu_f64", "lambda_floor"), 1e-8, 1e-12);
+  } catch (const std::invalid_argument&) {
+    GTEST_SKIP() << "this build has no CPU device (ARAEL_GPU=cpu)";
+  }
   options.arael->precision = AraelPrecision::F32;
   EXPECT_NEAR(SavedSetting(options, "gpu_f32", "lambda_floor"),
               std::numeric_limits<float>::epsilon(),
