@@ -23,7 +23,7 @@ dependencies = [
 [[package]]
 name = "arael"
 version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=3f8b0d1aa56a#3f8b0d1aa56a732d0ed5f05fd4adc986b47c1502"
+source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
 dependencies = [
  "arael-faer",
  "arael-gpu",
@@ -45,7 +45,7 @@ dependencies = [
 [[package]]
 name = "arael-faer"
 version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=3f8b0d1aa56a#3f8b0d1aa56a732d0ed5f05fd4adc986b47c1502"
+source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
 dependencies = [
  "faer",
  "nano-gemm",
@@ -55,7 +55,7 @@ dependencies = [
 [[package]]
 name = "arael-gpu"
 version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=3f8b0d1aa56a#3f8b0d1aa56a732d0ed5f05fd4adc986b47c1502"
+source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
 dependencies = [
  "arael-faer",
  "bytemuck",
@@ -70,7 +70,7 @@ dependencies = [
 [[package]]
 name = "arael-macros"
 version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=3f8b0d1aa56a#3f8b0d1aa56a732d0ed5f05fd4adc986b47c1502"
+source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
 dependencies = [
  "arael-sym",
  "arael-sym-macros",
@@ -82,7 +82,7 @@ dependencies = [
 [[package]]
 name = "arael-sym"
 version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=3f8b0d1aa56a#3f8b0d1aa56a732d0ed5f05fd4adc986b47c1502"
+source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
 dependencies = [
  "arael-sym-macros",
 ]
@@ -90,7 +90,7 @@ dependencies = [
 [[package]]
 name = "arael-sym-macros"
 version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=3f8b0d1aa56a#3f8b0d1aa56a732d0ed5f05fd4adc986b47c1502"
+source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
 dependencies = [
  "proc-macro2",
  "quote",

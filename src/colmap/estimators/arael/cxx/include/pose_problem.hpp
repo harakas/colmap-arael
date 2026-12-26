@@ -20,7 +20,7 @@
 
 namespace colmap_arael::pose_problem {
 
-static_assert(arael::solver_abi_revision == 1,
+static_assert(arael::solver_abi_revision == 2,
               "PoseProblem and arael/solver.hpp have different ABIs. Regenerate the bindings.");
 
 /// The arael value vocabulary this interface uses, re-exported so a
@@ -382,8 +382,8 @@ int32_t pose_problem_session_assemble_covariance_with(PoseProblemSession*, PoseP
 inline void require_abi() {
     static const bool checked = [] {
         const char* actual = pose_problem_arael_abi();
-        if (!actual || std::strcmp(actual, "1:967c0b87123843bb487702029bef8a3e") != 0)
-            throw std::runtime_error(std::string("PoseProblem ABI mismatch, expected 1:967c0b87123843bb487702029bef8a3e, got ") +
+        if (!actual || std::strcmp(actual, "2:967c0b87123843bb487702029bef8a3e") != 0)
+            throw std::runtime_error(std::string("PoseProblem ABI mismatch, expected 2:967c0b87123843bb487702029bef8a3e, got ") +
                                      (actual ? actual : "null") +
                                      ". Regenerate the bindings and rebuild the library and client.");
         return true;
