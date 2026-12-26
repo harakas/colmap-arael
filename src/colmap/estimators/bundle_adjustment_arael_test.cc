@@ -3433,16 +3433,22 @@ double SavedSetting(BundleAdjustmentOptions options,
 }
 
 // With a free gauge the f64 model runs on the Ceres backend's damping
-// floor and the f32 model on a higher one on the host; a floor given by
-// option is kept, and with a held gauge the f32 model keeps its preset's
-// floor, the f32 epsilon.
+// floor and the f32 model on its preset's, the f32 epsilon, or on a higher
+// one with conjugate gradients. A floor given by option is kept, and with a
+// held gauge the f32 model keeps its preset's floor.
 TEST(AraelBundleAdjuster, F32ModelFreeGaugeFloor) {
   COLMAP_SKIP_WITHOUT_ARAEL_F32();
   BundleAdjustmentOptions options;
   ASSERT_EQ(options.arael->gauge, AraelGauge::FREE);
   EXPECT_NEAR(SavedSetting(options, "f64", "lambda_floor"), 1e-8, 1e-12);
   options.arael->precision = AraelPrecision::F32;
-  EXPECT_NEAR(SavedSetting(options, "f32", "lambda_floor"), 1e-5, 1e-9);
+  EXPECT_NEAR(SavedSetting(options, "f32", "lambda_floor"),
+              std::numeric_limits<float>::epsilon(),
+              1e-12);
+  options.arael->schur_solve = AraelSchurSolve::ITERATIVE;
+  EXPECT_NEAR(
+      SavedSetting(options, "f32_iterative", "lambda_floor"), 1e-5, 1e-9);
+  options.arael->schur_solve = AraelSchurSolve::FACTORIZE;
   options.arael->lambda_floor = 1e-6;
   EXPECT_NEAR(SavedSetting(options, "f32_given", "lambda_floor"), 1e-6, 1e-10);
   BundleAdjustmentOptions held = HeldGaugeOptions();
@@ -3452,9 +3458,8 @@ TEST(AraelBundleAdjuster, F32ModelFreeGaugeFloor) {
               1e-12);
 }
 
-// Factorized on a GPU, the f32 model keeps its preset's damping floor with a
-// free gauge too, and starts from the same 1e-5 as on the host. By conjugate
-// gradients it has the host's floor, as the f64 model has.
+// On a GPU the f32 model has the same damping start and floors as on the
+// host.
 TEST(AraelBundleAdjuster, F32ModelFreeGaugeFloorOnAGpu) {
   COLMAP_SKIP_WITHOUT_ARAEL_F32();
   BundleAdjustmentOptions options;

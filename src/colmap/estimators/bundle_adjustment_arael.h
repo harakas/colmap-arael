@@ -106,8 +106,8 @@ struct AraelBundleAdjustmentOptions {
   // The damping LM never goes below. A non-positive value picks it. With a
   // FREE gauge:
   //   1e-8    f64 model (the Ceres backend's max_trust_region_radius of 1e8)
-  //   1.2e-7  f32 model factorized on a GPU (the f32 epsilon)
-  //   1e-5    f32 model on the host or with an iterative schur_solve
+  //   1.2e-7  f32 model (the f32 epsilon)
+  //   1e-5    f32 model with an iterative schur_solve
   // With THREE_POINTS it is the preset's: 1e-12 in the f64 model, the f32
   // epsilon in the f32 model.
   double lambda_floor = -1.0;

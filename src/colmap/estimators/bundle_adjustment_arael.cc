@@ -253,11 +253,11 @@ bool ObserveAttempt(void* user, const LmIter* iter) noexcept {
            (*observer.check_if_stopped)());
 }
 
-// `factorized_on_gpu`: the reduced system is factorized on a GPU, not
-// solved on the host or by conjugate gradients.
+// `factorized`: the reduced system is factorized, not solved by conjugate
+// gradients.
 template <typename M>
 typename M::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options,
-                                    const bool factorized_on_gpu) {
+                                    const bool factorized) {
   using LmConfig = typename M::LmConfig;
   LmConfig config;
   switch (options.preset) {
@@ -298,12 +298,11 @@ typename M::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options,
     if (kIsF64<M>) {
       // The Ceres backend's.
       config.lambda_floor = static_cast<Scalar>(1e-8);
-    } else if (factorized_on_gpu) {
+    } else if (factorized) {
       // 1.2e-7, the lowest damping arael uses in f32.
       config.lambda_floor = std::numeric_limits<Scalar>::epsilon();
     } else {
-      // Below this the host's f32 factorization often fails, and conjugate
-      // gradients can take many more iterations.
+      // Below this conjugate gradients can take many more iterations.
       config.lambda_floor = static_cast<Scalar>(1e-5);
     }
   }
@@ -996,8 +995,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
         CreateSparseOptions<M>(arael_options, config_.NumImages());
     typename M::LmConfig lm_config = CreateLmConfig<M>(
         arael_options,
-        /*factorized_on_gpu=*/sparse_options.gpu != arael::GpuBackend::None &&
-            sparse_options.schur_solve == arael::SchurMethod::Factorize);
+        /*factorized=*/sparse_options.schur_solve ==
+            arael::SchurMethod::Factorize);
     // The per-phase timing goes into the report and the record; gather it
     // whenever either is written.
     if (options_.print_summary || VLOG_IS_ON(1) ||

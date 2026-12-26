@@ -520,9 +520,8 @@ void BindBundleAdjuster(py::module& m) {
                          &AraelBAOpts::lambda_floor,
                          "The damping LM never goes below; a non-positive "
                          "value picks it. With a free gauge: 1e-8 in f64, "
-                         "1.2e-7 in f32 factorized on a GPU, 1e-5 in f32 on "
-                         "the host or with an iterative schur_solve. With "
-                         "three points held: the preset's.")
+                         "1.2e-7 in f32, 1e-5 in f32 with an iterative "
+                         "schur_solve. With three points held: the preset's.")
           .def_readwrite("max_num_iterations",
                          &AraelBAOpts::max_num_iterations,
                          "Maximum number of LM iterations.")

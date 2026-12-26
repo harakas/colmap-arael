@@ -236,8 +236,8 @@ The defaults of `initial_lambda` and `lambda_floor` with the
 | solve | starts from | never below |
 |---|---|---|
 | free gauge (global), f64 | 1e-8 | 1e-8 |
-| free gauge (global), f32 factorized on a GPU | 1e-5 | 1.2e-7 |
-| free gauge (global), f32 on the host or with an iterative `schur_solve` | 1e-5 | 1e-5 |
+| free gauge (global), f32 | 1e-5 | 1.2e-7 |
+| free gauge (global), f32 with an iterative `schur_solve` | 1e-5 | 1e-5 |
 | three points held (the mapper's local), f64 | 1e-8 | 1e-12 |
 | three points held (the mapper's local), f32 | 1.2e-7 | 1.2e-7 |
 
