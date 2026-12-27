@@ -36,17 +36,6 @@ loss function, including the observations a model cannot project, and
 solve the same problems with both to compare the optima
 (`../bundle_adjustment_arael_test.cc`).
 
-## A cost jump during adjustment
-
-On `CostJump` the adapter logs the error and checks the partial
-parameters before writing any of them back. When they are finite
-and the rotations can be normalized, COLMAP gets `NO_CONVERGENCE`
-and keeps the last accepted state for further filtering. The report
-records `CostJump` and the cost at that state, which can be infinite.
-The adapter removes no observations. Standalone callers should check
-the geometry before using it. Without a usable partial state the
-adapter reports `FAILURE` and skips writeback.
-
 ## Building
 
 ```
@@ -242,6 +231,16 @@ The defaults of `initial_lambda` and `lambda_floor` with the
 | three points held (the mapper's local), f32 | 1.2e-7 | 1.2e-7 |
 
 1.2e-7 is the f32 epsilon, the lowest damping arael uses in f32.
+
+#### When the cost jumps
+
+arael stops a solve with `CostJump` when the cost rises by more than 1%
+right after an accepted step, for example because rounding moved a point
+across a camera's projection limit. The backend logs an error. If the
+state is usable it is kept and COLMAP gets `NO_CONVERGENCE`, so the
+mapper goes on from it; outside the mapper, check the geometry before
+using it. Otherwise COLMAP gets `FAILURE` and the reconstruction is left
+as it was.
 
 ### On a GPU
 
