@@ -378,8 +378,8 @@ problems. The pipeline tables run the mapper end to end with each backend.
 The machine: AMD Ryzen 9 7950X3D (16 cores), 93 GB, NVIDIA GeForce RTX 4090
 (driver 575.64.03, CUDA 12.9), Linux 6.8, an Ubuntu 24.04 container.
 
-The versions: COLMAP upstream `09be323d` with this branch at `039a41bf` and
-arael `3f8b0d1a`; Ceres master `bda17cf3` with SuiteSparse 7.6, cuDSS
+The versions: COLMAP upstream `09be323d` with this branch at `54ff7325` and
+arael `d0c29276`; Ceres master `bda17cf3` with SuiteSparse 7.6, cuDSS
 1.0.0.35 (NVIDIA's sparse solver) and OpenBLAS 0.3.26.
 
 ### Scenes
@@ -452,26 +452,26 @@ Tolerance 1e-3, reached by every column on all 88:
 | `ceres-1` | 88 | 4.33 | 29.3 | 64.9 | 98.5 | 0.7 | 0.36 | 1 |
 | `ceres` | 88 | 3.02 | 20.8 | 40.9 | 64.8 | 1 | | |
 | `ceres-gpu` | 88 | 3.03 | 14.8 | 41.7 | 59.4 | 1.0 | 0.8 | 1.9 |
-| `arael-1` | 88 | 1.83 | 7.23 | 13.9 | 22.9 | 2.1 | 0.63 | 5.4 |
-| `arael` | 88 | 0.683 | 2.14 | 3.77 | 6.59 | 5.6 | 1.7 | 17 |
-| `arael-f32` | 88 | 0.57 | 1.77 | 2.95 | 5.29 | 6.7 | 1.9 | 21 |
-| `arael-gpu` | 88 | 0.271 | 0.832 | 1.18 | 2.28 | 14.1 | 2.3 | 56 |
-| `arael-gpu-f64` | 88 | 0.3 | 0.863 | 1.32 | 2.48 | 12.7 | 2 | 49 |
-| `arael-gpu-cg-f32` | 88 | 0.277 | 0.828 | 1.31 | 2.41 | 13.4 | 2.3 | 54 |
+| `arael-1` | 88 | 1.78 | 7.19 | 13.6 | 22.5 | 2.1 | 0.63 | 5.8 |
+| `arael` | 88 | 0.701 | 2.12 | 3.7 | 6.53 | 5.6 | 1.7 | 17 |
+| `arael-f32` | 88 | 0.58 | 1.75 | 2.96 | 5.3 | 6.7 | 2 | 21 |
+| `arael-gpu` | 88 | 0.27 | 0.822 | 1.17 | 2.26 | 14.2 | 2.3 | 54 |
+| `arael-gpu-f64` | 88 | 0.298 | 0.858 | 1.32 | 2.48 | 12.7 | 2.1 | 48 |
+| `arael-gpu-cg-f32` | 88 | 0.278 | 0.828 | 1.31 | 2.41 | 13.3 | 2.2 | 50 |
 
-Tolerance 1e-5, the times over the 82 problems every column reaches:
+Tolerance 1e-5, the times over the 81 problems every column reaches:
 
 | column | reached, of 88 | under 50 images [s] | 50 to 200 [s] | over 200 [s] | all [s] | `ceres` / column, geometric mean | min | max |
 |---|---|---|---|---|---|---|---|---|
-| `ceres-1` | 88 | 4.88 | 33.8 | 68.1 | 107 | 0.6 | 0.28 | 1 |
-| `ceres` | 88 | 3.25 | 22.1 | 40 | 65.3 | 1 | | |
-| `ceres-gpu` | 88 | 3.26 | 16.2 | 41.4 | 60.9 | 1.0 | 0.8 | 1.9 |
-| `arael-1` | 86 | 1.72 | 8.19 | 14.1 | 24 | 2.1 | 0.46 | 11 |
-| `arael` | 86 | 0.648 | 2.36 | 3.79 | 6.8 | 6.0 | 1.7 | 29 |
-| `arael-f32` | 86 | 0.57 | 1.99 | 3.18 | 5.73 | 6.8 | 1.9 | 21 |
-| `arael-gpu` | 86 | 0.263 | 0.841 | 1.11 | 2.21 | 16.0 | 2.3 | 56 |
-| `arael-gpu-f64` | 86 | 0.288 | 0.875 | 1.24 | 2.41 | 14.5 | 2 | 49 |
-| `arael-gpu-cg-f32` | 82 | 0.311 | 0.91 | 1.34 | 2.57 | 13.1 | 2.3 | 50 |
+| `ceres-1` | 88 | 4.88 | 33 | 68.1 | 106 | 0.6 | 0.32 | 1 |
+| `ceres` | 88 | 3.25 | 21.9 | 40 | 65.1 | 1 | | |
+| `ceres-gpu` | 88 | 3.26 | 16 | 41.4 | 60.7 | 1.0 | 0.8 | 1.9 |
+| `arael-1` | 86 | 1.68 | 7.65 | 13.7 | 23 | 2.3 | 1.1 | 12 |
+| `arael` | 86 | 0.666 | 2.2 | 3.73 | 6.59 | 6.2 | 1.7 | 31 |
+| `arael-f32` | 86 | 0.572 | 1.83 | 3.07 | 5.47 | 7.1 | 2 | 21 |
+| `arael-gpu` | 86 | 0.261 | 0.813 | 1.1 | 2.17 | 16.2 | 2.3 | 54 |
+| `arael-gpu-f64` | 86 | 0.286 | 0.846 | 1.24 | 2.37 | 14.6 | 2.1 | 48 |
+| `arael-gpu-cg-f32` | 81 | 0.313 | 0.888 | 1.34 | 2.54 | 13.2 | 2.2 | 46 |
 
 caspar runs 61 of the 88 problems: it has no adapter for the TartanAir
 scenes' camera model, SIMPLE_PINHOLE, and does not refine a rig's sensor
@@ -483,9 +483,9 @@ poses. It reaches 59 of them within 1e-3, 48 within 1e-4 and 26 within
 | `ceres` | 61 | 2.92 | 18.6 | 31.2 | 52.7 | 1 | | |
 | `ceres-gpu` | 61 | 2.93 | 12.7 | 31.7 | 47.4 | 1.1 | 0.8 | 1.9 |
 | `caspar` | 59 | 1.78 | 1.52 | 1.14 | 4.44 | 5.7 | 0.051 | 54 |
-| `arael` | 61 | 0.651 | 1.82 | 2.37 | 4.84 | 5.2 | 1.7 | 17 |
-| `arael-gpu` | 61 | 0.264 | 0.708 | 0.785 | 1.76 | 12.4 | 2.3 | 56 |
-| `arael-gpu-f64` | 61 | 0.29 | 0.725 | 0.862 | 1.88 | 11.3 | 2 | 49 |
+| `arael` | 61 | 0.67 | 1.8 | 2.33 | 4.8 | 5.2 | 1.7 | 17 |
+| `arael-gpu` | 61 | 0.262 | 0.697 | 0.777 | 1.74 | 12.5 | 2.3 | 54 |
+| `arael-gpu-f64` | 61 | 0.288 | 0.719 | 0.868 | 1.87 | 11.4 | 2.1 | 48 |
 
 #### The five problems with different results
 
@@ -494,11 +494,11 @@ start as one). The mapper's default limit is 50.
 
 | problem | images | `ceres` | `caspar` | `arael` | `arael-gpu` | `arael-gpu-f64` | `arael-gpu-cg-f32` |
 |---|---|---|---|---|---|---|---|
-| imc2024/all/transp_obj_glass_cup, early | 10 | 295.554, 1001 | 1187.78, 14 | 306.542, 1000 | 308.271, 1000 | 306.542, 1000 | 320.444, 1000 |
-| imc2024/all/transp_obj_glass_cup, middle | 13 | 332.709, 1001 | 426.526, 14 | 344.329, 1000 | 347.398, 499 | 344.329, 1000 | 348.116, 138 |
-| imc2024/all/transp_obj_glass_cup, late | 16 | 325.349, 1001 | 339.204, 16 | 266.409, 1000 | 267.803, 894 | 266.245, 1000 | 271.715, 1000 |
-| imc2023/phototourism/sagrada_familia, early | 10 | 52562.3, 1001 | 144023, 18 | 49636.9, 25 | 49638.5, 95 | 49636.9, 25 | 49649.6, 47 |
-| imc2024/all/lizard, late | 470 | 1023119, 1001 | 1058421, 18 | 1021961, 76 | 1022016, 123 | 1021961, 76 | 1022065, 103 |
+| imc2024/all/transp_obj_glass_cup, early | 10 | 295.554, 1001 | 1187.78, 14 | 306.542, 1000 | 308.343, 155 | 306.542, 1000 | 320.715, 1000 |
+| imc2024/all/transp_obj_glass_cup, middle | 13 | 332.709, 1001 | 426.526, 14 | 344.329, 1000 | 347.227, 166 | 344.329, 1000 | 348.096, 141 |
+| imc2024/all/transp_obj_glass_cup, late | 16 | 325.349, 1001 | 339.204, 16 | 266.409, 1000 | 267.648, 1000 | 275.546, 255 | 277.468, 448 |
+| imc2023/phototourism/sagrada_familia, early | 10 | 52562.3, 1001 | 144023, 18 | 49636.9, 25 | 49637.1, 21 | 49636.9, 25 | 49649.6, 47 |
+| imc2024/all/lizard, late | 470 | 1023119, 1001 | 1058421, 18 | 1021961, 76 | 1021963, 70 | 1021961, 76 | 1022068, 101 |
 
 #### Peak memory
 
@@ -510,10 +510,10 @@ GPU's memory in use during it, with the runtime's own.
 | `ceres` | 62 | 1531 | | |
 | `ceres-gpu` | 172 | 1606 | 470 | 786 |
 | `caspar` | 104 | 239 | 431 | 786 |
-| `arael` | 71 | 1533 | | |
-| `arael-f32` | 48 | 1007 | | |
-| `arael-gpu` | 149 | 756 | 524 | 1426 |
-| `arael-gpu-f64` | 150 | 784 | 583 | 1896 |
+| `arael` | 70 | 1532 | | |
+| `arael-f32` | 49 | 1007 | | |
+| `arael-gpu` | 149 | 755 | 524 | 1426 |
+| `arael-gpu-f64` | 150 | 785 | 583 | 1896 |
 | `arael-gpu-cg-f32` | 149 | 808 | 524 | 1925 |
 
 #### Large models
@@ -535,12 +535,12 @@ Example: 1,499 images, 2,718,226 observations.
 
 | column | time [s] | iterations | cost above the lowest | largest error [px] | behind | host [GB] | GPU [GB] |
 |---|---|---|---|---|---|---|---|
-| `arael-gpu` | 1.0 | 6 | 0.00% | 11 | 0 | 1.5 | 2.6 |
+| `arael-gpu` | 1.0 | 5 | 0.00% | 11 | 0 | 1.5 | 2.6 |
 | `arael-gpu-cg-f32` | 1.1 | 11 | 0.00% | 11 | 0 | 1.5 | 2.1 |
 | `caspar` | 1.5 | 50 | 0.05% | 11 | 2 | 0.9 | 0.9 |
 | `arael-gpu-f64` | 1.8 | 6 | 0.00% | 11 | 4 | 1.5 | 3.4 |
-| `arael-f32` | 5.3 | 6 | 0.00% | 11 | 0 | 2.2 | |
-| `arael` | 8.7 | 6 | 0.00% | 11 | 4 | 3.2 | |
+| `arael-f32` | 5.4 | 6 | 0.00% | 11 | 0 | 2.2 | |
+| `arael` | 8.6 | 6 | 0.00% | 11 | 4 | 3.2 | |
 | `ceres-direct` | 31.5 | 11 | 0.00% | 11 | 0 | 3.3 | |
 | `ceres` | 90.8 | 16 | 0.00% | 11 | 0 | 2.4 | |
 | `ceres-gpu` | 100.1 | 11 | 0.00% | 11 | 0 | 3.1 | 1.5 |
@@ -549,12 +549,12 @@ Small City: 5,822 images, 26,706,465 observations.
 
 | column | time [s] | iterations | cost above the lowest | largest error [px] | behind | host [GB] | GPU [GB] |
 |---|---|---|---|---|---|---|---|
-| `arael-gpu-cg-f32` | 10.6 | 10 | 0.20% | 5 | 0 | 9.6 | 16.3 |
+| `arael-gpu-cg-f32` | 10.5 | 9 | 0.20% | 5 | 0 | 9.6 | 16.3 |
 | `caspar` | 13.8 | 50 | 0.69% | 9 | 0 | 3.9 | 5.4 |
-| `arael-gpu` | 31.2 | 50 | 0.10% | 4 | 0 | 9.6 | 21.1 |
+| `arael-gpu` | 16.1 | 17 | 0.00% | 17 | 0 | 9.6 | 21.1 |
+| `arael-f32` | 307.2 | 18 | 0.00% | 17 | 0 | 33.0 | |
 | `arael` | 353.7 | 12 | 0.00% | 17 | 0 | 58.3 | |
 | `ceres-direct` | 614.8 | 16 | 0.00% | 16 | 0 | 24.7 | |
-| `arael-f32` | 797.9 | 50 | 0.10% | 4 | 0 | 32.9 | |
 | `ceres` | 1224.9 | 16 | 0.18% | 5 | 0 | 20.5 | |
 | `ceres-gpu-direct` | 2188.9 | 16 | 0.00% | 16 | 0 | 22.9 | 5.4 |
 | `arael-gpu-f64` | out of memory | | | | | | |
@@ -563,13 +563,13 @@ Campus: 22,042 images, 29,521,059 observations.
 
 | column | time [s] | iterations | cost above the lowest | largest error [px] | behind | host [GB] | GPU [GB] |
 |---|---|---|---|---|---|---|---|
-| `arael-gpu-cg-f32` | 14.1 | 38 | 3.25% | 69 | 139 | 11.8 | 14.3 |
-| `caspar` | 16.2 | 50 | 2.97% | 154 | 0 | 4.7 | 6.3 |
-| `arael-gpu` | 18.5 | 19 | 0.01% | 17 | 152 | 11.9 | 18.4 |
-| `arael-f32` | 285.8 | 31 | 0.31% | 169 | 154 | 22.8 | |
-| `arael` | 367.9 | 24 | 0.00% | 17 | 161 | 35.2 | |
+| `arael-gpu-cg-f32` | 13.8 | 35 | 1.92% | 64 | 138 | 11.8 | 14.3 |
+| `caspar` | 16.2 | 50 | 2.98% | 154 | 0 | 4.7 | 6.3 |
+| `arael-gpu` | 20.0 | 25 | 0.00% | 17 | 152 | 11.9 | 18.4 |
+| `arael-f32` | 327.1 | 35 | 0.30% | 190 | 153 | 22.9 | |
+| `arael` | 368.5 | 24 | 0.01% | 17 | 161 | 35.2 | |
 | `ceres-direct` | 399.6 | 16 | 0.35% | 16 | 1 | 32.1 | |
-| `ceres` | 669.1 | 16 | 1.34% | 15 | 4 | 25.2 | |
+| `ceres` | 669.1 | 16 | 1.35% | 15 | 4 | 25.2 | |
 | `ceres-gpu-direct` | 950.9 | 16 | 0.35% | 16 | 1 | 28.1 | 9.2 |
 | `arael-gpu-f64` | out of memory | | | | | | |
 
@@ -583,11 +583,12 @@ each:
 |---|---|
 | `ceres` | `ba_global_backend` and `ba_local_backend` `CERES` |
 | `arael` | the defaults: arael on the host in f64 |
-| `arael-gpu` | `BundleAdjustmentArael.gpu AUTO`: global and local bundle adjustments on the GPU, in f32 but for 6 of its 21,644 solves, which `AUTO` ran in f64 |
+| `arael-gpu` | `BundleAdjustmentArael.gpu AUTO`: global and local bundle adjustments on the GPU, in f32 but for 12 of its 22,031 solves, which `AUTO` ran in f64 |
 
 Ten of the scenes, the four large ones and six others, with three random
-seeds: 90 runs, one at a time, pinned to the same 8 cores. The columns do
-not solve the same problems, as the mapper's path diverges after the first
+seeds: 90 runs, one at a time, pinned to the same 8 cores. The `ceres` runs
+are of the branch's `039a41bf`, which has the same Ceres backend. The columns
+do not solve the same problems, as the mapper's path diverges after the first
 solve. transp_obj_glass_cup is not among the ten: in earlier runs no
 backend's model of it had a pose accuracy above 0.
 
@@ -595,58 +596,58 @@ Sums over the 30 runs of a column:
 
 | | `ceres` | `arael` | `arael-gpu` |
 |---|---|---|---|
-| mapper [s] | 7123 | 1328 | 650 |
-| bundle adjustment, global [s] | 5013 | 578 | 77 |
-| bundle adjustment, local [s] | 934 | 260 | 88 |
-| bundle adjustment share of the mapper | 83% | 63% | 26% |
+| mapper [s] | 7123 | 1307 | 656 |
+| bundle adjustment, global [s] | 5013 | 570 | 75 |
+| bundle adjustment, local [s] | 934 | 250 | 89 |
+| bundle adjustment share of the mapper | 83% | 63% | 25% |
 
 The mapper's wall time per scene, the median of the three seeds with the
 smallest and the largest where they differ:
 
 | scene | images | `ceres` [s] | `arael` [s] | `arael-gpu` [s] |
 |---|---|---|---|---|
-| imc2024/all/lizard | 704 | 793 (641 to 1319) | 143 (129 to 176) | 46 (45 to 48) |
-| imc2023/phototourism/brandenburg_gate | 350 | 520 (496 to 546) | 82 (81 to 83) | 50 (49 to 50) |
-| blended-mvs/BlendedMVS/5b558a928bbfb62204e77ba2 | 472 | 489 (477 to 532) | 87 (86 to 93) | 50 (50 to 52) |
-| imc2023/phototourism/sagrada_familia | 90 | 190 (190 to 259) | 37 (33 to 70) | 14 (14 to 15) |
-| eth3d-undistorted/rig/delivery_area | 948 | 84 (81 to 86) | 22 (22 to 23) | 19 |
-| eth3d-undistorted-legacy/dslr/bridge | 110 | 58 (56 to 58) | 22 | 18 |
-| imc2024/all/church | 110 | 34 (34 to 37) | 14 (9 to 15) | 4 |
+| imc2024/all/lizard | 704 | 793 (641 to 1319) | 141 (128 to 176) | 46 (45 to 46) |
+| imc2023/phototourism/brandenburg_gate | 350 | 520 (496 to 546) | 81 (80 to 82) | 50 |
+| blended-mvs/BlendedMVS/5b558a928bbfb62204e77ba2 | 472 | 489 (477 to 532) | 86 (86 to 92) | 51 (50 to 52) |
+| imc2023/phototourism/sagrada_familia | 90 | 190 (190 to 259) | 37 (32 to 69) | 17 (15 to 23) |
+| eth3d-undistorted/rig/delivery_area | 948 | 84 (81 to 86) | 22 (22 to 23) | 19 (19 to 20) |
+| eth3d-undistorted-legacy/dslr/bridge | 110 | 58 (56 to 58) | 22 | 17 (17 to 18) |
+| imc2024/all/church | 110 | 34 (34 to 37) | 10 (9 to 14) | 4 |
 | tartanair-v2-perspective/urban/OldTownWinter-hard-P001 | 50 panoramas | 21 | 8 | 5 |
-| imc2024/all/multi-temporal-temple-baalshamin | 26 | 14 (14 to 15) | 6 (5 to 7) | 5 (4 to 5) |
-| imc2023/urban/kyiv-puppet-theater | 26 | 6 (5 to 25) | 4 | 5 (4 to 5) |
+| imc2024/all/multi-temporal-temple-baalshamin | 26 | 14 (14 to 15) | 6 (5 to 6) | 4 |
+| imc2023/urban/kyiv-puppet-theater | 26 | 6 (5 to 25) | 4 | 4 |
 
 How many times longer one column took than another, from the medians:
 
 | | geometric mean over the scenes | min | max |
 |---|---|---|---|
-| `ceres` / `arael` | 3.4 | 1.3 (kyiv-puppet-theater) | 6.4 (brandenburg_gate) |
-| `ceres` / `arael-gpu` | 5.8 | 1.1 (kyiv-puppet-theater) | 17.4 (lizard) |
-| `arael` / `arael-gpu` | 1.7 | 0.9 (kyiv-puppet-theater) | 3.3 (church) |
+| `ceres` / `arael` | 3.6 | 1.6 (kyiv-puppet-theater) | 6.4 (brandenburg_gate) |
+| `ceres` / `arael-gpu` | 5.9 | 1.5 (kyiv-puppet-theater) | 17.4 (lizard) |
+| `arael` / `arael-gpu` | 1.6 | 1.0 (kyiv-puppet-theater) | 3.1 (lizard) |
 
 The images registered and the pose accuracy, as the area under the curve
 (AUC) of the pose errors up to 5 degrees, in percent:
 
 | scene | registered: `ceres` | `arael` | `arael-gpu` | AUC: `ceres` | `arael` | `arael-gpu` |
 |---|---|---|---|---|---|---|
-| imc2024/all/lizard | 677 (677 to 679) | 679 | 679 | 37.3 (36.8 to 37.5) | 37.5 (36.6 to 37.5) | 37.5 (37.4 to 37.5) |
-| imc2023/phototourism/brandenburg_gate | 349 | 349 | 349 | 71.7 (71.5 to 71.8) | 71.3 (71.2 to 71.4) | 71.5 (71.0 to 71.8) |
-| blended-mvs/BlendedMVS/5b558a928bbfb62204e77ba2 | 472 | 472 | 472 | 96.3 (96.2 to 96.3) | 96.3 (96.1 to 96.3) | 96.3 |
-| imc2023/phototourism/sagrada_familia | 90 | 90 | 90 | 59.9 (59.8 to 59.9) | 59.8 (59.5 to 60.0) | 60.0 (60.0 to 60.3) |
-| eth3d-undistorted/rig/delivery_area | 948 | 948 | 948 | 67.3 (66.9 to 93.4) | 77.7 (69.2 to 83.3) | 83.3 (67.8 to 92.2) |
+| imc2024/all/lizard | 677 (677 to 679) | 679 (678 to 679) | 679 | 37.3 (36.8 to 37.5) | 37.5 (36.6 to 37.5) | 37.4 (36.6 to 39.4) |
+| imc2023/phototourism/brandenburg_gate | 349 | 349 | 349 | 71.7 (71.5 to 71.8) | 71.3 (71.2 to 71.4) | 71.2 (71.1 to 71.3) |
+| blended-mvs/BlendedMVS/5b558a928bbfb62204e77ba2 | 472 | 472 | 472 | 96.3 (96.2 to 96.3) | 96.3 (96.1 to 96.3) | 96.2 (96.1 to 96.3) |
+| imc2023/phototourism/sagrada_familia | 90 | 90 | 90 | 59.9 (59.8 to 59.9) | 59.8 (59.5 to 60.0) | 59.8 (58.6 to 59.8) |
+| eth3d-undistorted/rig/delivery_area | 948 | 948 | 948 | 67.3 (66.9 to 93.4) | 69.2 (67.8 to 83.3) | 70.6 (67.8 to 83.5) |
 | eth3d-undistorted-legacy/dslr/bridge | 110 | 110 | 110 | 99.5 | 99.5 | 99.5 |
-| imc2024/all/church | 104 | 105 | 105 | 28.2 (28.0 to 28.4) | 27.3 (26.5 to 29.7) | 28.0 (27.3 to 29.9) |
+| imc2024/all/church | 104 | 104 (104 to 105) | 105 (104 to 106) | 28.2 (28.0 to 28.4) | 28.1 (26.5 to 28.3) | 29.4 (28.4 to 29.8) |
 | tartanair-v2-perspective/urban/OldTownWinter-hard-P001 | 50 | 50 | 50 | 99.3 | 99.3 | 99.3 |
-| imc2024/all/multi-temporal-temple-baalshamin | 25 | 25 | 25 | 8.0 (8.0 to 8.1) | 8.3 (8.0 to 8.3) | 8.0 (7.9 to 8.1) |
-| imc2023/urban/kyiv-puppet-theater | 24 | 23 (22 to 24) | 24 | 38.7 (25.6 to 41.2) | 38.5 (29.3 to 38.8) | 36.3 (30.5 to 43.9) |
+| imc2024/all/multi-temporal-temple-baalshamin | 25 | 25 | 25 (24 to 25) | 8.0 (8.0 to 8.1) | 8.2 (8.0 to 8.3) | 8.5 (8.1 to 8.6) |
+| imc2023/urban/kyiv-puppet-theater | 24 | 24 (23 to 24) | 24 (23 to 24) | 38.7 (25.6 to 41.2) | 36.9 (29.3 to 38.4) | 40.3 (28.4 to 43.4) |
 
 On delivery_area and kyiv-puppet-theater one backend's seeds differ by up
 to 27 and 16 points, more than the backends do. The median reprojection
-error of a scene is the same to 0.01 px with every backend.
+error of a scene is the same to 0.02 px with every backend.
 
 The peak host memory of the mapper, divided by that with Ceres on the same
-run: `arael` 0.99 (geometric mean), 0.90 to 1.13; `arael-gpu` 1.02, 0.82 to
-1.35.
+run: `arael` 1.00 (geometric mean), 0.90 to 1.16; `arael-gpu` 1.02, 0.81 to
+1.33.
 
 ## What the fork changes
 
