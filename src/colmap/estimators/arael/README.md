@@ -407,8 +407,9 @@ Four of the scenes are large: `imc2023/phototourism/brandenburg_gate`,
 
 ### Solver tables: the same problem for every column
 
-The Ceres and caspar columns were run at the branch's `56a00f92`, which has
-the same Ceres and caspar backends.
+The Ceres and caspar columns were run at the branch's `56a00f92`, and
+`ceres-direct` on the large models at `44c42c81`, which have the same Ceres
+and caspar backends.
 
 | column | backend | threads | settings |
 |---|---|---|---|
@@ -519,11 +520,13 @@ GPU's memory in use during it, with the runtime's own.
 
 One bundle adjustment of each of the three models of Inria's
 [Hierarchical 3D Gaussians](https://repo-sam.inria.fr/fungraph/hierarchical-3d-gaussians/)
-dataset, solved once per column with at most 50 iterations (Ceres 15). The
-time is that of the whole call, with COLMAP's preparation and the solver's
-setup. The models' tracks were rebuilt from the images' observations, Small
-City's pixel coordinates halved to fit its cameras, and Campus's points
-with fewer than two observations removed.
+dataset, solved once per column with at most 50 iterations, and at most 15
+for `ceres`, `ceres-gpu` and `ceres-gpu-direct`. A time with `>` is of a
+solve that stopped at its limit before it converged. Ceres counts the start
+as an iteration. The time is that of the whole call, with COLMAP's
+preparation and the solver's setup. The models' tracks were rebuilt from the
+images' observations, Small City's pixel coordinates halved to fit its
+cameras, and Campus's points with fewer than two observations removed.
 
 `-direct` factors Ceres's reduced camera system, where COLMAP picks an
 iterative solver above 1000 images on the host and 4000 on a GPU. "Behind"
@@ -536,12 +539,12 @@ Example: 1,499 images, 2,718,226 observations.
 |---|---|---|---|---|---|---|---|
 | `arael-gpu` | 1.0 | 5 | 0.00% | 11 | 0 | 1.5 | 2.6 |
 | `arael-gpu-cg-f32` | 1.1 | 11 | 0.00% | 11 | 0 | 1.5 | 2.1 |
-| `caspar` | 1.5 | 50 | 0.05% | 11 | 2 | 0.9 | 0.9 |
+| `caspar` | > 1.5 | 50 | 0.05% | 11 | 2 | 0.9 | 0.9 |
 | `arael-gpu-f64` | 1.8 | 6 | 0.00% | 11 | 4 | 1.5 | 3.4 |
 | `arael-f32` | 5.4 | 6 | 0.00% | 11 | 0 | 2.2 | |
 | `arael` | 8.6 | 6 | 0.00% | 11 | 4 | 3.2 | |
-| `ceres-direct` | 31.5 | 11 | 0.00% | 11 | 0 | 3.3 | |
-| `ceres` | 90.8 | 16 | 0.00% | 11 | 0 | 2.4 | |
+| `ceres-direct` | 29.8 | 10 | 0.00% | 11 | 0 | 3.3 | |
+| `ceres` | > 90.8 | 16 | 0.00% | 11 | 0 | 2.4 | |
 | `ceres-gpu` | 100.1 | 11 | 0.00% | 11 | 0 | 3.1 | 1.5 |
 
 Small City: 5,822 images, 26,706,465 observations.
@@ -549,13 +552,13 @@ Small City: 5,822 images, 26,706,465 observations.
 | column | time [s] | iterations | cost above the lowest | largest error [px] | behind | host [GB] | GPU [GB] |
 |---|---|---|---|---|---|---|---|
 | `arael-gpu-cg-f32` | 10.5 | 9 | 0.20% | 5 | 0 | 9.6 | 16.3 |
-| `caspar` | 13.8 | 50 | 0.69% | 9 | 0 | 3.9 | 5.4 |
+| `caspar` | > 13.8 | 50 | 0.69% | 9 | 0 | 3.9 | 5.4 |
 | `arael-gpu` | 16.1 | 17 | 0.00% | 17 | 0 | 9.6 | 21.1 |
 | `arael-f32` | 307.2 | 18 | 0.00% | 17 | 0 | 33.0 | |
 | `arael` | 353.7 | 12 | 0.00% | 17 | 0 | 58.3 | |
-| `ceres-direct` | 614.8 | 16 | 0.00% | 16 | 0 | 24.7 | |
-| `ceres` | 1224.9 | 16 | 0.18% | 5 | 0 | 20.5 | |
-| `ceres-gpu-direct` | 2188.9 | 16 | 0.00% | 16 | 0 | 22.9 | 5.4 |
+| `ceres-direct` | 1172.2 | 35 | 0.00% | 17 | 0 | 24.7 | |
+| `ceres` | > 1224.9 | 16 | 0.18% | 5 | 0 | 20.5 | |
+| `ceres-gpu-direct` | > 2188.9 | 16 | 0.00% | 16 | 0 | 22.9 | 5.4 |
 | `arael-gpu-f64` | out of memory | | | | | | |
 
 Campus: 22,042 images, 29,521,059 observations.
@@ -563,13 +566,13 @@ Campus: 22,042 images, 29,521,059 observations.
 | column | time [s] | iterations | cost above the lowest | largest error [px] | behind | host [GB] | GPU [GB] |
 |---|---|---|---|---|---|---|---|
 | `arael-gpu-cg-f32` | 13.8 | 35 | 1.92% | 64 | 138 | 11.8 | 14.3 |
-| `caspar` | 16.2 | 50 | 2.98% | 154 | 0 | 4.7 | 6.3 |
+| `caspar` | > 16.2 | 50 | 2.98% | 154 | 0 | 4.7 | 6.3 |
 | `arael-gpu` | 20.0 | 25 | 0.00% | 17 | 152 | 11.9 | 18.4 |
 | `arael-f32` | 327.1 | 35 | 0.30% | 190 | 153 | 22.9 | |
 | `arael` | 368.5 | 24 | 0.01% | 17 | 161 | 35.2 | |
-| `ceres-direct` | 399.6 | 16 | 0.35% | 16 | 1 | 32.1 | |
-| `ceres` | 669.1 | 16 | 1.35% | 15 | 4 | 25.2 | |
-| `ceres-gpu-direct` | 950.9 | 16 | 0.35% | 16 | 1 | 28.1 | 9.2 |
+| `ceres` | > 669.1 | 16 | 1.35% | 15 | 4 | 25.2 | |
+| `ceres-gpu-direct` | > 950.9 | 16 | 0.35% | 16 | 1 | 28.1 | 9.2 |
+| `ceres-direct` | > 1007.5 | 51 | 0.35% | 16 | 1 | 32.1 | |
 | `arael-gpu-f64` | out of memory | | | | | | |
 
 ### Pipeline tables: the whole mapper
@@ -615,6 +618,7 @@ smallest and the largest where they differ:
 | tartanair-v2-perspective/urban/OldTownWinter-hard-P001 | 50 panoramas | 21 | 8 | 5 |
 | imc2024/all/multi-temporal-temple-baalshamin | 26 | 14 (14 to 15) | 6 (5 to 6) | 4 |
 | imc2023/urban/kyiv-puppet-theater | 26 | 6 (5 to 25) | 4 | 4 |
+| sum of the medians | | 2209 | 416 | 217 |
 
 How many times longer one column took than another, from the medians:
 
