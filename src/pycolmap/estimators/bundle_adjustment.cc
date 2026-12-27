@@ -487,10 +487,9 @@ void BindBundleAdjuster(py::module& m) {
                            .value("NIELSEN", AraelDriver::NIELSEN);
   AddStringToEnumConstructor(PyAraelDriver);
 
-  auto PyAraelGauge =
-      py::enum_<AraelGauge>(m, "AraelGauge")
-          .value("FREE", AraelGauge::FREE)
-          .value("THREE_POINTS", AraelGauge::THREE_POINTS);
+  auto PyAraelGauge = py::enum_<AraelGauge>(m, "AraelGauge")
+                          .value("FREE", AraelGauge::FREE)
+                          .value("THREE_POINTS", AraelGauge::THREE_POINTS);
   AddStringToEnumConstructor(PyAraelGauge);
 
   using AraelBAOpts = AraelBundleAdjustmentOptions;

@@ -872,13 +872,12 @@ class CasparBundleAdjuster : public BundleAdjuster {
     auto summary = CasparBundleAdjustmentSummary::Create(result);
     summary->num_residuals = ComputeTotalResiduals();
     if (!options_.report_path.empty()) {
-      AppendBundleAdjustmentRecord(
-          options_.report_path,
-          CasparSolveRecord(result,
-                            options_.report_site,
-                            "bundle adjustment",
-                            summary->num_residuals,
-                            wall_time));
+      AppendBundleAdjustmentRecord(options_.report_path,
+                                   CasparSolveRecord(result,
+                                                     options_.report_site,
+                                                     "bundle adjustment",
+                                                     summary->num_residuals,
+                                                     wall_time));
     }
     return summary;
   }

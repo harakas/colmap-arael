@@ -287,8 +287,8 @@ typename M::LmConfig CreateLmConfig(const AraelBundleAdjustmentOptions& options,
   } else if (!kIsF64<M> && options.gauge == AraelGauge::FREE) {
     // An f32 factorization can fail on the free directions at the damping
     // WELL_CONDITIONED starts from.
-    config.initial_lambda = std::max(config.initial_lambda,
-                                     static_cast<typename M::Scalar>(1e-5));
+    config.initial_lambda =
+        std::max(config.initial_lambda, static_cast<typename M::Scalar>(1e-5));
   }
   if (options.lambda_floor > 0) {
     config.lambda_floor = options.lambda_floor;
@@ -989,10 +989,10 @@ class AraelBundleAdjuster : public BundleAdjuster {
     const AraelBundleAdjustmentOptions& arael_options = *options_.arael;
     typename M::SparseOptions sparse_options =
         CreateSparseOptions<M>(arael_options, config_.NumImages());
-    typename M::LmConfig lm_config = CreateLmConfig<M>(
-        arael_options,
-        /*factorized=*/sparse_options.schur_solve ==
-            arael::SchurMethod::Factorize);
+    typename M::LmConfig lm_config =
+        CreateLmConfig<M>(arael_options,
+                          /*factorized=*/sparse_options.schur_solve ==
+                              arael::SchurMethod::Factorize);
     // The per-phase timing goes into the report and the record; gather it
     // whenever either is written.
     if (options_.print_summary || VLOG_IS_ON(1) ||
@@ -1251,9 +1251,8 @@ class AraelBundleAdjuster : public BundleAdjuster {
       slot.index = problem_.rig_cams().size();
       auto cam = problem_.rig_cams().push();
       SetIntrinsics(cam, camera);
-      SetFromInverse(
-          cam.rig_from_cam(),
-          image.FramePtr()->RigPtr()->SensorFromRig(slot.sensor_id));
+      SetFromInverse(cam.rig_from_cam(),
+                     image.FramePtr()->RigPtr()->SensorFromRig(slot.sensor_id));
       SetOptimize(cam.rig_from_cam(), false, false);
     } else {
       slot.index = problem_.cams().size();

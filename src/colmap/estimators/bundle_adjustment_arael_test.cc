@@ -960,8 +960,7 @@ TEST(AraelBundleAdjuster, FreeGaugeMatchesHeldPose) {
     for (const image_t image_id : reconstruction.RegImageIds()) {
       config.AddImage(image_id);
     }
-    const auto summary =
-        SolveArael(FreeGaugeOptions(), config, reconstruction);
+    const auto summary = SolveArael(FreeGaugeOptions(), config, reconstruction);
     EXPECT_EQ(summary->termination_type,
               BundleAdjustmentTerminationType::CONVERGENCE);
     const AraelBundleAdjustmentSummary& s = GetAraelSummary(summary.get());
@@ -1677,8 +1676,7 @@ TEST(AraelBundleAdjuster, EmptyProblemHasNoGaugeToHold) {
   synthetic_dataset_options.num_points3D = 100;
   SynthesizeDataset(synthetic_dataset_options, &reconstruction);
 
-  for (const AraelGauge gauge :
-       {AraelGauge::FREE, AraelGauge::THREE_POINTS}) {
+  for (const AraelGauge gauge : {AraelGauge::FREE, AraelGauge::THREE_POINTS}) {
     SCOPED_TRACE(gauge);
     BundleAdjustmentOptions options;
     options.arael->gauge = gauge;
