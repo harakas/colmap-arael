@@ -677,6 +677,15 @@ run: `arael` 1.00 (geometric mean), 0.90 to 1.16; `arael-gpu` 1.02, 0.81 to
   GPU in automatic reconstruction, which `automatic_reconstructor`
   applies to the global mapper too; hover texts for the mapper's GPU
   options.
+- The refinement of an image's pose at its registration, with arael when
+  it is the mapper's local backend.
+- The incremental mapper on more threads, for every backend, with the
+  same results: finding the tracks to complete and merge, filtering
+  points by reprojection error and triangulation angle, and completing
+  the tracks of an image after its local bundle adjustment. The images
+  that color the points are read in the background.
+- A filter for observations of a point at the camera's centre, for every
+  backend: those with a depth below 1e-4 of the image's median depth.
 - The incremental mapper's registration of an image, for every backend:
   the pose solver that also estimates the focal length keeps it within
   `Mapper.min_focal_length_ratio` and `Mapper.max_focal_length_ratio`
