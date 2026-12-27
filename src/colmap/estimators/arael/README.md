@@ -58,8 +58,8 @@ default on Windows, where the backend's build is not supported yet.
 The build needs a Rust toolchain (`cargo`; the configuration stops
 without one) and builds the model crate's C library, which the COLMAP
 libraries link; its release build with the default options takes about
-two minutes on a 16-core machine. The build fetches the arael revision
-pinned in `Cargo.toml` from GitHub. COLMAP without the backend:
+two minutes on a 16-core machine. The build fetches arael from
+crates.io. COLMAP without the backend:
 
 ```
 cmake -S . -B build -DARAEL_ENABLED=OFF ...
@@ -106,7 +106,7 @@ cd src/colmap/estimators/arael && cargo arael export
 The crate's `Cargo.toml` limits the export to the C++ interface
 (`interfaces = ["cxx"]`: `cxx/` and the `capi/` crate it builds on) and
 puts the single-precision model behind the crate's `f32` feature
-(`root-features`, which needs a cargo-arael later than 0.10.1).
+(`root-features`, which needs cargo-arael 0.11.0 or later).
 
 ## Using it
 

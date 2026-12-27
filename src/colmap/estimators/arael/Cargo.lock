@@ -22,8 +22,9 @@ dependencies = [
 
 [[package]]
 name = "arael"
-version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ec9f220e09e97173e8c5ffeacabada48e9b3b70dbdfb4fedbee68238d7541f8"
 dependencies = [
  "arael-faer",
  "arael-gpu",
@@ -44,8 +45,9 @@ dependencies = [
 
 [[package]]
 name = "arael-faer"
-version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4fd36e56f3d20f7d3e8596da9e7619c962e57b8d7f7e716f127d5dfd2b3afad2"
 dependencies = [
  "faer",
  "nano-gemm",
@@ -54,8 +56,9 @@ dependencies = [
 
 [[package]]
 name = "arael-gpu"
-version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da084584120fdb659faa7c0ddf1b69abfa589f6b34f5032f78e833f97a0b7e9f"
 dependencies = [
  "arael-faer",
  "bytemuck",
@@ -69,8 +72,9 @@ dependencies = [
 
 [[package]]
 name = "arael-macros"
-version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67133694bf7a1cbffd3f43854319d659187b514a71dc3310a9ee22fb78f1cfbc"
 dependencies = [
  "arael-sym",
  "arael-sym-macros",
@@ -81,16 +85,18 @@ dependencies = [
 
 [[package]]
 name = "arael-sym"
-version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "109d07dda27533a9e08928e76fc8ba9fec64c3f3ce66832f93133b83648af9ab"
 dependencies = [
  "arael-sym-macros",
 ]
 
 [[package]]
 name = "arael-sym-macros"
-version = "0.11.0-dev"
-source = "git+https://github.com/harakas/arael?rev=d0c292765f7d#d0c292765f7d5eddc760d0690552a1792c0b40aa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2db067e1ac1d832936ee20c7ddc1debfaa54b8a6b5549b6887e2d22bc3fbc203"
 dependencies = [
  "proc-macro2",
  "quote",

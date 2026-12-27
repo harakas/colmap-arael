@@ -648,16 +648,10 @@ const char* GroupingStatusName(arael::SchurGroupingStatus status) {
       return "Iterative";
     case Status::ExplicitOrdering:
       return "ExplicitOrdering";
-    case Status::MixedPrecision:
-      return "MixedPrecision";
     case Status::TooFewKept:
       return "TooFewKept";
-    case Status::OddKeptCount:
-      return "OddKeptCount";
     case Status::NoCandidates:
       return "NoCandidates";
-    case Status::Incomplete:
-      return "Incomplete";
     case Status::SharedBlock:
       return "SharedBlock";
     case Status::InvalidEndpoint:
@@ -682,6 +676,8 @@ const char* GroupingStatusName(arael::SchurGroupingStatus status) {
       return "InvalidStructure";
     case Status::Declined:
       return "Declined";
+    case Status::Other:
+      return "Other";
   }
   return "Unknown";
 }
