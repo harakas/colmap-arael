@@ -1202,6 +1202,57 @@ TEST(AraelBundleAdjuster, ConstantParametersKeepTheirValues) {
   }
 }
 
+// So do the constant intrinsics of a camera with variable ones, also in the
+// f32 model, which cannot hold their values.
+TEST(AraelBundleAdjuster, ConstantIntrinsicsOfAVariableCameraKeepTheirValues) {
+  Reconstruction orig_reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 3;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 1;
+  synthetic_dataset_options.num_points3D = 100;
+  synthetic_dataset_options.camera_model_id = OpenCVCameraModel::model_id;
+  synthetic_dataset_options.camera_params = {
+      1000.1, 1000.2, 512.3, 384.4, -0.1, 0.02, 0.001, -0.002};
+  SynthesizeDataset(synthetic_dataset_options, &orig_reconstruction);
+  SyntheticNoiseOptions synthetic_noise_options;
+  synthetic_noise_options.point2D_stddev = 1;
+  SynthesizeNoise(synthetic_noise_options, &orig_reconstruction);
+
+  BundleAdjustmentConfig config;
+  for (const image_t image_id : orig_reconstruction.RegImageIds()) {
+    config.AddImage(image_id);
+  }
+
+  for (const AraelPrecision precision :
+       {AraelPrecision::F64, AraelPrecision::F32}) {
+    if (precision == AraelPrecision::F32 && !AraelF32Available()) {
+      continue;
+    }
+    SCOPED_TRACE(precision);
+    BundleAdjustmentOptions options;
+    options.arael->precision = precision;
+    options.refine_extra_params = false;
+    Reconstruction reconstruction = orig_reconstruction;
+    const auto summary = SolveArael(options, config, reconstruction);
+    ASSERT_TRUE(summary->IsSolutionUsable());
+
+    for (const auto& [camera_id, camera] : reconstruction.Cameras()) {
+      const std::vector<double>& orig_params =
+          orig_reconstruction.Camera(camera_id).params;
+      for (const size_t idx : camera.FocalLengthIdxs()) {
+        EXPECT_NE(camera.params[idx], orig_params[idx]);
+      }
+      for (const size_t idx : camera.PrincipalPointIdxs()) {
+        EXPECT_EQ(camera.params[idx], orig_params[idx]);
+      }
+      for (const size_t idx : camera.ExtraParamsIdxs()) {
+        EXPECT_EQ(camera.params[idx], orig_params[idx]);
+      }
+    }
+  }
+}
+
 // Every COLMAP camera model builds an adjuster; a model added upstream
 // later fails here until the backend has it.
 TEST(AraelBundleAdjuster, SupportsEveryCameraModel) {

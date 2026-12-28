@@ -112,26 +112,28 @@ void SetIntrinsics(Cam cam, const Camera& camera) {
   SetIntrinsicsOptimize(cam, camera, false, false, false);
 }
 
-// The camera handle's intrinsics into the COLMAP camera's parameters;
-// the metadata parameters are never optimized and stay as they are.
+// The camera handle's optimized intrinsics into the COLMAP camera's
+// parameters; the constant ones keep their values.
 template <typename Cam>
 void GetIntrinsics(Cam cam, Camera& camera) {
   std::vector<double>& p = camera.params;
   const span<const size_t> focal = camera.FocalLengthIdxs();
   const span<const size_t> pp = camera.PrincipalPointIdxs();
   const span<const size_t> extra = camera.ExtraParamsIdxs();
-  if (!focal.empty()) {
+  if (cam.fx_optimize()) {
     p[focal[0]] = cam.fx();
   }
-  if (focal.size() == 2) {
+  if (cam.fy_optimize()) {
     p[focal[1]] = cam.fy();
   }
-  if (!pp.empty()) {
+  if (cam.pp_optimize()) {
     p[pp[0]] = cam.pp().x;
     p[pp[1]] = cam.pp().y;
   }
   for (size_t i = 0; i < extra.size(); ++i) {
-    p[extra[i]] = (cam.*AraelExtras<Cam>::kGet[i])();
+    if ((cam.*AraelExtras<Cam>::kOptimize[i])()) {
+      p[extra[i]] = (cam.*AraelExtras<Cam>::kGet[i])();
+    }
   }
 }
 

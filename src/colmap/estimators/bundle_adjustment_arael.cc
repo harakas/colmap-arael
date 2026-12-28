@@ -1753,17 +1753,12 @@ class AraelBundleAdjuster : public BundleAdjuster {
       Camera& camera = reconstruction_.Camera(camera_id);
       if (slot.rig) {
         auto cam = problem_.rig_cams()[slot.index];
-        if (NumIntrinsicParams(cam) > 0) {
-          GetIntrinsics(cam, camera);
-        }
+        GetIntrinsics(cam, camera);
         GetInverse(
             cam.rig_from_cam(),
             reconstruction_.Rig(slot.rig_id).SensorFromRig(slot.sensor_id));
       } else {
-        auto cam = problem_.cams()[slot.index];
-        if (NumIntrinsicParams(cam) > 0) {
-          GetIntrinsics(cam, camera);
-        }
+        GetIntrinsics(problem_.cams()[slot.index], camera);
       }
     }
 
