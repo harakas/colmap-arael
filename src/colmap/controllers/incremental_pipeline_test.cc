@@ -1055,6 +1055,20 @@ TEST(IncrementalPipelineOptions, AraelBlockReachesEverySolve) {
             options.ba_arael.get());
 }
 
+TEST(IncrementalPipelineOptions, CopiesHaveTheirOwnAraelOptions) {
+  IncrementalPipelineOptions options;
+  EXPECT_EQ(IncrementalPipelineOptions(options).ba_arael, nullptr);
+
+  options.ba_arael = std::make_shared<AraelBundleAdjustmentOptions>();
+  options.ba_arael->max_num_iterations = 7;
+  const IncrementalPipelineOptions copy(options);
+  IncrementalPipelineOptions assigned;
+  assigned = options;
+  options.ba_arael->max_num_iterations = 8;
+  EXPECT_EQ(copy.ba_arael->max_num_iterations, 7);
+  EXPECT_EQ(assigned.ba_arael->max_num_iterations, 7);
+}
+
 // The local device depends on assembly support for the model precision.
 TEST(IncrementalPipelineOptions, AraelLocalSolvesUseTheSelectedGpuByDefault) {
   IncrementalPipelineOptions options;

@@ -195,8 +195,7 @@ AutomaticReconstructionController::AutomaticReconstructionController(
   }
 
   // The arael GPU. The incremental mapper's arael options start from the
-  // ones it was given, which mapper_options may share with the caller, in
-  // this controller's own copy, the one project.ini is written from.
+  // ones it was given, in the options project.ini is written from.
   AraelBundleAdjustmentOptions& arael =
       *option_manager_.bundle_adjustment->arael;
   if (option_manager_.mapper->ba_arael) {

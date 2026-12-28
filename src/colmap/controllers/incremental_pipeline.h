@@ -22,8 +22,25 @@ namespace colmap {
 
 class Timer;
 
+struct IncrementalPipelineBackendOptions {
+  // The arael solver options every bundle adjustment starts from; the
+  // iteration limit and the thread count of IncrementalPipelineOptions
+  // override its own. Null for the defaults.
+  std::shared_ptr<AraelBundleAdjustmentOptions> ba_arael;
+
+  IncrementalPipelineBackendOptions() = default;
+  IncrementalPipelineBackendOptions(
+      const IncrementalPipelineBackendOptions& other);
+  IncrementalPipelineBackendOptions& operator=(
+      const IncrementalPipelineBackendOptions& other);
+  IncrementalPipelineBackendOptions(IncrementalPipelineBackendOptions&& other) =
+      default;
+  IncrementalPipelineBackendOptions& operator=(
+      IncrementalPipelineBackendOptions&& other) = default;
+};
+
 // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
-struct IncrementalPipelineOptions {
+struct IncrementalPipelineOptions : public IncrementalPipelineBackendOptions {
   // The minimum number of matches for inlier matches to be considered.
   int min_num_matches = 15;
 
@@ -140,11 +157,6 @@ struct IncrementalPipelineOptions {
   // Path of a file every bundle adjustment appends one line of JSON to
   // (BundleAdjustmentOptions::report_path). Empty for none.
   std::string ba_report_path;
-
-  // The arael solver options every bundle adjustment starts from; the
-  // iteration limit and the thread count above override its own. Null
-  // for the defaults.
-  std::shared_ptr<AraelBundleAdjustmentOptions> ba_arael;
 
   // Use the selected arael GPU for local bundle adjustment and pose
   // refinement during structure-less registration if it can assemble the

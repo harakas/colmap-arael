@@ -10,6 +10,7 @@
 #include "colmap/sensor/bitmap.h"
 #include "colmap/util/file.h"
 #include "colmap/util/hash_containers.h"
+#include "colmap/util/misc.h"
 #include "colmap/util/threading.h"
 #include "colmap/util/timer.h"
 
@@ -213,6 +214,18 @@ void AlignReconstructionToOrigRigScalesUnlessMetric(
 }
 
 }  // namespace
+
+IncrementalPipelineBackendOptions::IncrementalPipelineBackendOptions(
+    const IncrementalPipelineBackendOptions& other)
+    : ba_arael(CloneSharedPtr(other.ba_arael)) {}
+
+IncrementalPipelineBackendOptions& IncrementalPipelineBackendOptions::operator=(
+    const IncrementalPipelineBackendOptions& other) {
+  if (this != &other) {
+    ba_arael = CloneSharedPtr(other.ba_arael);
+  }
+  return *this;
+}
 
 IncrementalMapper::Options IncrementalPipelineOptions::Mapper() const {
   IncrementalMapper::Options options = mapper;

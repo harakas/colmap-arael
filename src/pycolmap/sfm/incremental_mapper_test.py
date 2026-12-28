@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
+import copy
 from pathlib import Path
 
 import pytest
@@ -202,6 +203,15 @@ def test_incremental_pipeline_options_ba_global_backend_readwrite() -> None:
     assert options.ba_global_backend == pycolmap.BundleAdjustmentBackend.CERES
     options.ba_global_backend = pycolmap.BundleAdjustmentBackend.CASPAR
     assert options.ba_global_backend == pycolmap.BundleAdjustmentBackend.CASPAR
+
+
+def test_incremental_pipeline_options_copy_ba_arael() -> None:
+    options = pycolmap.IncrementalPipelineOptions()
+    options.ba_arael = pycolmap.AraelBundleAdjustmentOptions()
+    options.ba_arael.max_num_iterations = 7
+    for copied in (copy.copy(options), copy.deepcopy(options)):
+        copied.ba_arael.max_num_iterations = 8
+        assert options.ba_arael.max_num_iterations == 7
 
 
 @pytest.mark.parametrize("dense_cpu_threshold", [50, 0])
